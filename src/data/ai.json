@@ -23,5 +23,6 @@
   "goldReserveForUpgrades": 0,
   "outcomeDelaySeconds": 2,
   "marchTimePenaltyPerMinute": 0.08,
-  "defendRadiusCells": 30
+  "defendRadiusCells": 30,
+  "capitalTargetMult": 4
 }

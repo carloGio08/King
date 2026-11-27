@@ -135,6 +135,8 @@ export interface GameOptions {
   aiEnabled: boolean;
   difficulty: Difficulty;
   playerNation: number;
+  /** Debug/testing: the AI also plays the player's nation. */
+  autoplay?: boolean;
 }
 
 export interface GameState {

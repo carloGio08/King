@@ -29,7 +29,7 @@ describe('map generation', () => {
   }
   it('is reproducible from the seed', () => {
     const a = createWorld({ seed: 5, aiEnabled: false }), b = createWorld({ seed: 5, aiEnabled: false });
-    expect(Buffer.from(a.map.passable).equals(Buffer.from(b.map.passable))).toBe(true);
+    expect(Array.from(a.map.passable).join("")).toBe(Array.from(b.map.passable).join(""));
     expect(JSON.stringify(a.state)).toBe(JSON.stringify(b.state));
   });
 });

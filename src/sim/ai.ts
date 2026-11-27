@@ -133,7 +133,9 @@ function chooseSiegeTarget(world: World, n: Nation, a: Army, minWin: number, wei
     if (threat > 0 && winProbability(F / threat) < minWin) continue;
     const siegeMin = c.maxProgress / (c.k * (F / D)) / 60;
     const travelMin = d / armySpeed(world, a) / 60;
-    const score = (TYPE_VALUE[s.type] ?? 1) * weight / (1 + travelMin * ai.marchTimePenaltyPerMinute * 10 + siegeMin * 0.15);
+    const isMajorCapital = s.owner !== null && world.state.nations[s.owner].kind !== 'tribe' && world.state.nations[s.owner].originalCapitalId === s.id;
+    const value = (TYPE_VALUE[s.type] ?? 1) * (isMajorCapital ? ai.capitalTargetMult : 1);
+    const score = value * weight / (1 + travelMin * ai.marchTimePenaltyPerMinute * 10 + siegeMin * 0.15);
     if (score > bestScore) {
       bestScore = score;
       const mode = F > c.minForcePerDefense * D * 4 && s.type !== 'castle' ? 'assault' : 'blockade';
@@ -273,7 +275,7 @@ function tribeDecide(world: World, n: Nation) {
 export function runAi(world: World) {
   const st = world.state;
   for (const n of st.nations) {
-    if (!n.alive || n.kind === 'player') continue;
+    if (!n.alive || (n.kind === 'player' && !st.options.autoplay)) continue;
     if (st.tick < n.aiNextDecision) continue;
     let lo: number, hi: number;
     if (n.kind === 'tribe') { lo = world.data.ai.tribe.decisionMinSeconds; hi = world.data.ai.tribe.decisionMaxSeconds; }
