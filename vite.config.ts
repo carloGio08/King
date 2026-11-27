@@ -1,5 +1,6 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
+
 export default defineConfig({
   base: './',
   test: { include: ['tests/**/*.test.ts'], testTimeout: 60000 },
-} as any);
+});

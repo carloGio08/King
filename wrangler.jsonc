@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "king",
+  "compatibility_date": "2025-09-01",
+  // Static site: Vite builds into dist/, Cloudflare serves it as assets (no Worker code needed).
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
