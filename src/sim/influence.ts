@@ -6,11 +6,12 @@ const heap = new MinHeap(2048);
 let distBuf: Float64Array | null = null;
 let stampBuf: Uint32Array | null = null;
 let stampN = 0;
+let doneBuf: Uint32Array | null = null;
 
 /** Dijkstra walking distance (in cells) from a cell, limited to `radius`. Mountains block. */
 export function walkDistances(world: World, cx: number, cy: number, radius: number): { cells: number[]; dists: number[] } {
   const map = world.map, gw = map.gw, n = gw * map.gh;
-  if (!distBuf || distBuf.length !== n) { distBuf = new Float64Array(n); stampBuf = new Uint32Array(n); stampN = 0; }
+  if (!distBuf || distBuf.length !== n) { distBuf = new Float64Array(n); stampBuf = new Uint32Array(n); doneBuf = new Uint32Array(n); stampN = 0; }
   stampN++;
   const d = distBuf, st = stampBuf!;
   const cells: number[] = [], dists: number[] = [];
@@ -18,12 +19,12 @@ export function walkDistances(world: World, cx: number, cy: number, radius: numb
   heap.clear();
   const s = cy * gw + cx;
   d[s] = 0; st[s] = stampN; heap.push(s, 0);
-  const done = new Set<number>();
+  const done = doneBuf!;
   while (heap.size > 0) {
     const pr = heap.peekPriority();
     const c = heap.pop();
-    if (done.has(c) || pr > d[c]) continue;
-    done.add(c);
+    if (done[c] === stampN || pr > d[c]) continue;
+    done[c] = stampN;
     cells.push(c); dists.push(d[c]);
     const x = c % gw, y = (c - x) / gw;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {

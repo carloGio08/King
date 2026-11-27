@@ -1,17 +1,86 @@
 {
   "personalities": {
-    "expansionist": { "name": "Espansionista", "expandWeight": 1.0, "attackWeight": 0.5, "recruitReserve": 0.4, "minWinProb": 0.5,  "destroyChance": 0.15, "castleChance": 0.15, "maxCamps": 3, "targetArmySize": 500 },
-    "aggressive":   { "name": "Aggressiva",    "expandWeight": 0.5, "attackWeight": 1.0, "recruitReserve": 0.1, "minWinProb": 0.45, "destroyChance": 0.6,  "castleChance": 0.2,  "maxCamps": 1, "targetArmySize": 700 },
-    "mercantile":   { "name": "Mercantile",    "expandWeight": 0.8, "attackWeight": 0.4, "recruitReserve": 0.5, "minWinProb": 0.55, "destroyChance": 0.5,  "castleChance": 0.05, "maxCamps": 2, "targetArmySize": 450 },
-    "defensive":    { "name": "Difensiva",     "expandWeight": 0.6, "attackWeight": 0.3, "recruitReserve": 0.3, "minWinProb": 0.6,  "destroyChance": 0.2,  "castleChance": 0.7,  "maxCamps": 1, "targetArmySize": 500 }
+    "expansionist": {
+      "name": "Espansionista",
+      "expandWeight": 1.0,
+      "attackWeight": 0.5,
+      "recruitReserve": 0.4,
+      "minWinProb": 0.5,
+      "destroyChance": 0.15,
+      "castleChance": 0.15,
+      "maxCamps": 3,
+      "targetArmySize": 500
+    },
+    "aggressive": {
+      "name": "Aggressiva",
+      "expandWeight": 0.5,
+      "attackWeight": 1.0,
+      "recruitReserve": 0.1,
+      "minWinProb": 0.45,
+      "destroyChance": 0.6,
+      "castleChance": 0.2,
+      "maxCamps": 1,
+      "targetArmySize": 700
+    },
+    "mercantile": {
+      "name": "Mercantile",
+      "expandWeight": 0.8,
+      "attackWeight": 0.4,
+      "recruitReserve": 0.5,
+      "minWinProb": 0.55,
+      "destroyChance": 0.5,
+      "castleChance": 0.05,
+      "maxCamps": 2,
+      "targetArmySize": 450
+    },
+    "defensive": {
+      "name": "Difensiva",
+      "expandWeight": 0.6,
+      "attackWeight": 0.3,
+      "recruitReserve": 0.3,
+      "minWinProb": 0.6,
+      "destroyChance": 0.2,
+      "castleChance": 0.7,
+      "maxCamps": 1,
+      "targetArmySize": 500
+    }
   },
-  "personalityGovernment": { "expansionist": "monarchy", "aggressive": "military", "mercantile": "merchant", "defensive": "theocracy" },
+  "personalityGovernment": {
+    "expansionist": "monarchy",
+    "aggressive": "military",
+    "mercantile": "merchant",
+    "defensive": "theocracy"
+  },
   "difficulty": {
-    "easy":   { "name": "Facile",    "decisionMinSeconds": 4, "decisionMaxSeconds": 5, "aggression": 0.6 },
-    "normal": { "name": "Normale",   "decisionMinSeconds": 3, "decisionMaxSeconds": 4, "aggression": 1.0 },
-    "hard":   { "name": "Difficile", "decisionMinSeconds": 2, "decisionMaxSeconds": 3, "aggression": 1.3 }
+    "easy": {
+      "name": "Facile",
+      "decisionMinSeconds": 4,
+      "decisionMaxSeconds": 5,
+      "aggression": 0.6
+    },
+    "normal": {
+      "name": "Normale",
+      "decisionMinSeconds": 3,
+      "decisionMaxSeconds": 4,
+      "aggression": 1.0
+    },
+    "hard": {
+      "name": "Difficile",
+      "decisionMinSeconds": 2,
+      "decisionMaxSeconds": 3,
+      "aggression": 1.3
+    }
   },
-  "tribe": { "decisionMinSeconds": 4, "decisionMaxSeconds": 5, "foundChancePerDecision": 0.01, "attackChancePerDecision": 0.02, "attackMaxDistanceCells": 70, "minWinProb": 0.65, "minArmy": 80, "recruitMin": 40 },
+  "tribe": {
+    "decisionMinSeconds": 4,
+    "decisionMaxSeconds": 5,
+    "foundChancePerDecision": 0.01,
+    "attackChancePerDecision": 0.02,
+    "attackMaxDistanceCells": 70,
+    "minWinProb": 0.65,
+    "minArmy": 80,
+    "recruitMin": 40
+  },
   "lowMoraleRetreat": 35,
   "lowSuppliesRetreat": 0.2,
   "rallyDistanceCells": 6,
@@ -24,5 +93,32 @@
   "outcomeDelaySeconds": 2,
   "marchTimePenaltyPerMinute": 0.08,
   "defendRadiusCells": 30,
-  "capitalTargetMult": 4
+  "capitalTargetMult": 4,
+  "heuristics": {
+    "typeValue": {
+      "camp": 1,
+      "village": 3,
+      "city": 6,
+      "castle": 4,
+      "ruin": 0
+    },
+    "generalGoldReserveMult": 1.5,
+    "ownedSiteScore": 0.4,
+    "enemyNearSiteMult": 0.3,
+    "enemyNearSiteCells": 24,
+    "siegeForceMargin": 1.3,
+    "garrisonThreatWeight": 0.5,
+    "marchPenaltyScale": 10,
+    "siegeMinutesPenalty": 0.15,
+    "assaultForceMult": 4,
+    "minWinProbFloor": 0.45,
+    "readyMoraleMargin": 15,
+    "readySuppliesMargin": 0.2,
+    "founderMaxMult": 2,
+    "founderMinMult": 0.5,
+    "splitSourceMult": 3,
+    "smallArmyMult": 0.6,
+    "smallArmyAttackChance": 0.3,
+    "evadeRefugeRatio": 0.5
+  }
 }

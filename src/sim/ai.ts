@@ -25,7 +25,7 @@ function send(world: World, cmd: Command): boolean {
   return true;
 }
 
-const TYPE_VALUE: Record<string, number> = { camp: 1, village: 3, city: 6, castle: 4, ruin: 0 };
+const H = (w: World) => w.data.ai.heuristics;
 
 function myArmies(world: World, n: Nation): Army[] {
   return world.state.armies.filter((a) => a.nation === n.id);
@@ -86,7 +86,7 @@ function hireGenerals(world: World, n: Nation) {
   const traits = Object.keys(world.data.generals.traits);
   for (const a of myArmies(world, n)) {
     if (a.general || distance(a, cap) > cells(world, world.data.balance.army.contactCells)) continue;
-    if (n.res.gold < (world.data.generals.cost.gold ?? 0) * 1.5) return;
+    if (n.res.gold < (world.data.generals.cost.gold ?? 0) * H(world).generalGoldReserveMult) return;
     const trait = traits[Math.floor(rand(world) * traits.length)];
     if (send(world, { type: 'recruitGeneral', nation: n.id, armyId: a.id, trait })) return;
   }
@@ -107,9 +107,9 @@ function expansionSite(world: World, n: Nation): { x: number; y: number } | null
     if (p.x < 0 || p.y < 0 || p.x >= world.map.width || p.y >= world.map.height) continue;
     if (!canFoundAt(world, n.id, p.x, p.y).ok) continue;
     const ci = Math.floor(p.y / world.map.cellSize) * world.map.gw + Math.floor(p.x / world.map.cellSize);
-    const unowned = world.cache.owner[ci] === -1 ? 1 : 0.4;
-    const enemyNear = world.state.settlements.some((s) => s.owner !== null && hostile(s.owner, n.id) && distance(s, p) < cells(world, 24));
-    const score = unowned * (enemyNear ? 0.3 : 1) - distance(p, cap) / world.map.width;
+    const unowned = world.cache.owner[ci] === -1 ? 1 : H(world).ownedSiteScore;
+    const enemyNear = world.state.settlements.some((s) => s.owner !== null && hostile(s.owner, n.id) && distance(s, p) < cells(world, H(world).enemyNearSiteCells));
+    const score = unowned * (enemyNear ? H(world).enemyNearSiteMult : 1) - distance(p, cap) / world.map.width;
     if (score > bestScore) { bestScore = score; best = p; }
   }
   return best;
@@ -128,17 +128,17 @@ function chooseSiegeTarget(world: World, n: Nation, a: Army, minWin: number, wei
     const existing = world.state.sieges.find((x) => x.settlementId === s.id);
     if (existing && existing.nation !== n.id && existing.armyIds.length) continue;
     const { D } = settlementDefense(world, s);
-    if (F < c.minForcePerDefense * D * 1.3) continue;
-    const threat = enemyForceNear(world, n.id, s, radius) + garrisonArmies(world, s.id).reduce((x, g) => x + effectiveForce(world, g), 0) * 0.5;
+    if (F < c.minForcePerDefense * D * H(world).siegeForceMargin) continue;
+    const threat = enemyForceNear(world, n.id, s, radius) + garrisonArmies(world, s.id).reduce((x, g) => x + effectiveForce(world, g), 0) * H(world).garrisonThreatWeight;
     if (threat > 0 && winProbability(F / threat) < minWin) continue;
     const siegeMin = c.maxProgress / (c.k * (F / D)) / 60;
     const travelMin = d / armySpeed(world, a) / 60;
     const isMajorCapital = s.owner !== null && world.state.nations[s.owner].kind !== 'tribe' && world.state.nations[s.owner].originalCapitalId === s.id;
-    const value = (TYPE_VALUE[s.type] ?? 1) * (isMajorCapital ? ai.capitalTargetMult : 1);
-    const score = value * weight / (1 + travelMin * ai.marchTimePenaltyPerMinute * 10 + siegeMin * 0.15);
+    const value = ((H(world).typeValue as Record<string, number>)[s.type] ?? 1) * (isMajorCapital ? ai.capitalTargetMult : 1);
+    const score = value * weight / (1 + travelMin * ai.marchTimePenaltyPerMinute * H(world).marchPenaltyScale + siegeMin * H(world).siegeMinutesPenalty);
     if (score > bestScore) {
       bestScore = score;
-      const mode = F > c.minForcePerDefense * D * 4 && s.type !== 'castle' ? 'assault' : 'blockade';
+      const mode = F > c.minForcePerDefense * D * H(world).assaultForceMult && s.type !== 'castle' ? 'assault' : 'blockade';
       best = { s, mode };
     }
   }
@@ -149,7 +149,7 @@ function nationDecide(world: World, n: Nation) {
   const ai = world.data.ai;
   const pers = world.data.ai.personalities[n.personality ?? 'expansionist'];
   const diff = (ai.difficulty as Record<string, { aggression: number }>)[world.state.options.difficulty] ?? ai.difficulty.normal;
-  const minWin = Math.max(pers.minWinProb / Math.max(diff.aggression, 1e-6), 0.45);
+  const minWin = Math.max(pers.minWinProb / Math.max(diff.aggression, 1e-6), H(world).minWinProbFloor);
   chooseOutcomes(world, n);
   upgrades(world, n);
   recruit(world, n, ai.minRecruit, pers.recruitReserve);
@@ -169,7 +169,7 @@ function nationDecide(world: World, n: Nation) {
       if (r) send(world, { type: 'refuge', nation: n.id, armyId: a.id, settlementId: r.id });
     }
   }
-  const ready = armies.filter((a) => a.morale >= lowMorale + 15 && supplyRatio(world, a) >= ai.lowSuppliesRetreat + 0.2);
+  const ready = armies.filter((a) => a.morale >= lowMorale + H(world).readyMoraleMargin && supplyRatio(world, a) >= ai.lowSuppliesRetreat + H(world).readySuppliesMargin);
 
   // 2. defend own settlements from nearby enemy armies
   const threats = world.state.armies.filter((e) => hostile(n.id, e.nation) && e.status !== 'routing' && e.status !== 'garrison'
@@ -191,7 +191,7 @@ function nationDecide(world: World, n: Nation) {
     + myArmies(world, n).filter((a) => a.orders.some((o) => o.kind === 'found')).length;
   const foundCost = world.data.balance.settlement.foundCost;
   if (camps < pers.maxCamps && n.res.gold >= foundCost.gold && n.res.materials >= foundCost.materials && rand(world) < pers.expandWeight) {
-    const founder = ready.filter((a) => !busy(a) && a.status !== 'sieging' && a.soldiers <= ai.foundArmySize * 2 && a.soldiers >= ai.foundArmySize * 0.5)[0];
+    const founder = ready.filter((a) => !busy(a) && a.status !== 'sieging' && a.soldiers <= ai.foundArmySize * H(world).founderMaxMult && a.soldiers >= ai.foundArmySize * H(world).founderMinMult)[0];
     if (founder) {
       const site = expansionSite(world, n);
       if (site && send(world, { type: 'found', nation: n.id, armyId: founder.id, x: site.x, y: site.y })) {
@@ -199,13 +199,13 @@ function nationDecide(world: World, n: Nation) {
         ready.splice(ready.indexOf(founder), 1);
       }
     } else {
-      const big = ready.filter((a) => !busy(a) && a.soldiers >= ai.foundArmySize * 3).sort((p, q) => q.soldiers - p.soldiers)[0];
+      const big = ready.filter((a) => !busy(a) && a.soldiers >= ai.foundArmySize * H(world).splitSourceMult).sort((p, q) => q.soldiers - p.soldiers)[0];
       if (big) send(world, { type: 'split', nation: n.id, armyId: big.id, soldiers: ai.foundArmySize });
     }
   }
 
   // 4. group idle armies before attacking
-  const idle = ready.filter((a) => !busy(a) && a.status !== 'sieging' && a.soldiers > ai.foundArmySize * 2);
+  const idle = ready.filter((a) => !busy(a) && a.status !== 'sieging' && a.soldiers > ai.foundArmySize * H(world).founderMaxMult);
   if (idle.length >= 2) {
     idle.sort((p, q) => q.soldiers - p.soldiers || p.id - q.id);
     const main = idle[0];
@@ -219,7 +219,7 @@ function nationDecide(world: World, n: Nation) {
   const attackWeight = pers.attackWeight * diff.aggression;
   for (const a of ready) {
     if (busy(a) || a.status === 'sieging') continue;
-    if (a.soldiers < pers.targetArmySize * 0.6 && rand(world) > attackWeight * 0.3) continue;
+    if (a.soldiers < pers.targetArmySize * H(world).smallArmyMult && rand(world) > attackWeight * H(world).smallArmyAttackChance) continue;
     if (rand(world) > attackWeight) continue;
     const target = chooseSiegeTarget(world, n, a, minWin, attackWeight, ai.attackSearchCells);
     if (target) {
@@ -252,10 +252,10 @@ function tribeDecide(world: World, n: Nation) {
   // rarely found a new village
   const own = ownedSettlements(world, n.id);
   if (rand(world) < t.foundChancePerDecision && !own.some((s) => s.type === 'camp')) {
-    const a = armies.filter((x) => x.status === 'garrison' && x.soldiers >= t.minArmy * 2)[0];
+    const a = armies.filter((x) => x.status === 'garrison' && x.soldiers >= t.minArmy * H(world).founderMaxMult)[0];
     const site = a ? expansionSite(world, n) : null;
     if (a && site) {
-      send(world, { type: 'split', nation: n.id, armyId: a.id, soldiers: Math.floor(t.minArmy / 2) });
+      send(world, { type: 'split', nation: n.id, armyId: a.id, soldiers: Math.floor(t.minArmy * H(world).founderMinMult) });
     }
     if (site) {
       const small = armies.find((x) => x.soldiers < t.minArmy && x.status !== 'sieging');

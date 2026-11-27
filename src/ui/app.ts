@@ -121,7 +121,7 @@ export class App {
     let best: Army | undefined, bd = 26;
     for (const a of this.world.state.armies) {
       if (a.status === 'garrison') continue;
-      const p = this.renderer.camera.toScreen(a);
+      const p = this.renderer.armyScreen(a, 1);
       const d = Math.hypot(p.x - screen.x, p.y - (screen.y + 4));
       if (d < bd) { bd = d; best = a; }
     }
@@ -158,7 +158,7 @@ export class App {
       if (mode === 'siege') { if (hitS && hitS.owner !== null && hitS.owner !== me) { if (this.send({ type: 'siege', nation: me, armyId: sel.id, settlementId: hitS.id, mode: this.siegeMode, queue })) this.ping(hitS); } this.refreshPanel(true); return; }
       if (mode === 'refuge') { if (hitS && hitS.owner === me) { if (this.send({ type: 'refuge', nation: me, armyId: sel.id, settlementId: hitS.id, queue })) this.ping(hitS); } this.refreshPanel(true); return; }
       if (hitA) {
-        if (hitA.id === sel.id) { this.select(null); return; }
+        if (hitA.id === sel.id) { this.select(hitS ? { kind: 'settlement', id: hitS.id } : null); return; }
         if (hitA.nation === me) { this.select({ kind: 'army', id: hitA.id }); return; }
         if (this.send({ type: 'attack', nation: me, armyId: sel.id, targetId: hitA.id, queue })) this.ping(hitA);
         return;
@@ -170,7 +170,8 @@ export class App {
       if (this.send({ type: 'move', nation: me, armyId: sel.id, x: wpos.x, y: wpos.y, queue })) this.ping(wpos);
       return;
     }
-    if (hitA) this.select({ kind: 'army', id: hitA.id });
+    if (hitA && hitS && this.selection?.kind === 'army' && this.selection.id === hitA.id) this.select({ kind: 'settlement', id: hitS.id });
+    else if (hitA) this.select({ kind: 'army', id: hitA.id });
     else if (hitS) this.select({ kind: 'settlement', id: hitS.id });
     else this.select(null);
     void w;
@@ -257,9 +258,9 @@ export class App {
   // ---------------------------------------------------------------- top bar
   buildTopbar() {
     const el = document.getElementById('topbar')!;
-    const cell = (id: string, label: string) => `<div class="res"><span class="lbl">${label}</span><b data-r="${id}">0</b><small data-r="${id}R"></small></div>`;
-    el.innerHTML = cell('gold', '🪙 Oro') + cell('food', '🌾 Cibo') + cell('materials', '🪵 Materiali') + cell('pool', '👥 Reclutabili') + cell('soldiers', '⚔ Soldati')
-      + `<div class="res"><span class="lbl">📜 Governo</span><b data-r="gov" style="font-size:13px"></b><small data-r="clock"></small></div><div class="spacer"></div>`
+    const cell = (id: string, icon: string, label: string) => `<div class="res res-${id}"><span class="lbl">${icon}<span class="word"> ${label}</span></span><b data-r="${id}">0</b><small data-r="${id}R"></small></div>`;
+    el.innerHTML = cell('gold', '🪙', 'Oro') + cell('food', '🌾', 'Cibo') + cell('materials', '🪵', 'Materiali') + cell('pool', '👥', 'Reclutabili') + cell('soldiers', '⚔', 'Soldati')
+      + `<div class="res res-gov"><span class="lbl">📜 Governo</span><b data-r="gov" style="font-size:13px"></b><small data-r="clock"></small></div><div class="spacer"></div>`
       + `<button data-a="home" title="Capitale">👑</button><button data-a="menu" title="Menu">☰</button>`;
   }
   updateTopbar() {

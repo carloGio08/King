@@ -124,7 +124,7 @@ function setupScenario(world: World, opts: WorldOptions) {
   for (let i = 0; i < map.zones.length; i++) if (map.zones[i] >= 0) zoneSizes.set(map.zones[i], (zoneSizes.get(map.zones[i]) ?? 0) + 1);
   const capitals: Vec[] = [];
   const usedZones = new Set<number>();
-  const candidates = rng.shuffle(sites.filter((s) => (zoneSizes.get(zoneOf(s)) ?? 0) > 1500));
+  const candidates = rng.shuffle(sites.filter((s) => (zoneSizes.get(zoneOf(s)) ?? 0) > sc.capitalMinZoneCells));
   for (let k = 0; k < majors; k++) {
     let best: Vec | null = null, bestScore = -Infinity;
     for (const c of candidates) {
@@ -175,7 +175,7 @@ function setupScenario(world: World, opts: WorldOptions) {
     n.capitalId = c.id; n.originalCapitalId = c.id;
     const vcount = isPlayer ? sc.playerVillages : rng.int(sc.aiVillagesMin, sc.aiVillagesMax);
     for (const v of homeVillages(cap, vcount)) createSettlement(world, v.x, v.y, 'village', n.id, sc.villagePopulation);
-    startArmy(n.id, { x: cap.x + map.cellSize * 2, y: cap.y + map.cellSize * 2 }, sc.startArmySoldiers);
+    startArmy(n.id, { x: cap.x + map.cellSize * sc.spawnOffsetCells, y: cap.y + map.cellSize * sc.spawnOffsetCells }, sc.startArmySoldiers);
   });
 
   // --- tribes
@@ -223,7 +223,7 @@ function tickLevies(world: World) {
       const lv = n.levies.shift()!;
       const cap = capitalOf(world, n.id);
       if (!cap) continue;
-      const off = world.map.cellSize * 1.5;
+      const off = world.map.cellSize * world.data.balance.army.levySpawnOffsetCells;
       const a = createArmy(world, n.id, cap.x + off, cap.y + off, lv.soldiers);
       if (n.kind !== 'player') a.posture = 'aggressive';
       emit(world, 'armyRaised', [n.id], `Nuovo esercito di ${lv.soldiers} soldati a ${cap.name}`, { x: a.x, y: a.y, refId: a.id });

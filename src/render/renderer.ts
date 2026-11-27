@@ -31,11 +31,58 @@ export class Renderer {
   prevPos = new Map<number, Vec>();
   curPos = new Map<number, Vec>();
 
+  composed: HTMLCanvasElement;
+  private composedVersion = -1;
+  private view = document.createElement('canvas');
+  private viewKey = '';
+
   constructor(public canvas: HTMLCanvasElement, public world: World) {
     this.ctx = canvas.getContext('2d')!;
     this.camera = new Camera(world.map.width, world.map.height);
     this.mapCanvas = renderStaticMap(world.map, world.state.seed);
+    this.composed = document.createElement('canvas');
+    this.composed.width = this.mapCanvas.width; this.composed.height = this.mapCanvas.height;
     this.resize();
+  }
+
+  /** Rebuilds map+borders only when the influence version changes (borders are event driven). */
+  private compose() {
+    if (!this.borders.update(this.world) && this.composedVersion === this.world.state.influenceVersion) return false;
+    this.composedVersion = this.world.state.influenceVersion;
+    const c = this.composed.getContext('2d')!;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(this.mapCanvas, 0, 0);
+    c.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
+    c.lineJoin = 'round';
+    for (const b of this.borders.borders) { c.fillStyle = hexToRgba(b.color, 0.17); c.fill(b.path, 'evenodd'); }
+    for (const b of this.borders.borders) {
+      c.strokeStyle = hexToRgba(b.color, 0.35); c.lineWidth = 5; c.stroke(b.path);
+      c.strokeStyle = b.color; c.lineWidth = 1.8; c.stroke(b.path);
+    }
+    return true;
+  }
+
+  private drawStaticLayer() {
+    const { ctx, camera: cam, world } = this;
+    const recomposed = this.compose();
+    const W = cam.width, H = cam.height;
+    const key = `${cam.x.toFixed(2)},${cam.y.toFixed(2)},${cam.zoom.toFixed(4)},${W},${H},${this.dpr}`;
+    if (recomposed || key !== this.viewKey) {
+      this.viewKey = key;
+      if (this.view.width !== this.canvas.width || this.view.height !== this.canvas.height) { this.view.width = this.canvas.width; this.view.height = this.canvas.height; }
+      const v = this.view.getContext('2d')!;
+      v.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      v.fillStyle = '#cdb98c'; v.fillRect(0, 0, W, H);
+      const tl = cam.toWorld({ x: 0, y: 0 }), br = cam.toWorld({ x: W, y: H });
+      const sx = Math.max(0, tl.x), sy = Math.max(0, tl.y), ex = Math.min(world.map.width, br.x), ey = Math.min(world.map.height, br.y);
+      if (ex > sx && ey > sy) {
+        const d0 = cam.toScreen({ x: sx, y: sy }), d1 = cam.toScreen({ x: ex, y: ey });
+        v.imageSmoothingEnabled = true;
+        v.drawImage(this.composed, sx * MAP_SCALE, sy * MAP_SCALE, (ex - sx) * MAP_SCALE, (ey - sy) * MAP_SCALE, d0.x, d0.y, d1.x - d0.x, d1.y - d0.y);
+      }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.view, 0, 0);
   }
 
   resize() {
@@ -58,34 +105,21 @@ export class Renderer {
     return { x: p.x + (a.x - p.x) * alpha, y: p.y + (a.y - p.y) * alpha };
   }
 
+  /** Armies standing on a settlement are drawn beside it so both stay visible and tappable. */
+  armyScreen(a: Army, alpha: number): Vec {
+    const p = this.camera.toScreen(this.armyPos(a, alpha));
+    const near = this.world.state.settlements.some((s) => Math.abs(s.x - a.x) < 12 && Math.abs(s.y - a.y) < 12);
+    if (near) p.x += 24 * this.iconScale();
+    return p;
+  }
+
   iconScale(): number { return Math.max(0.7, Math.min(1.6, 0.55 + this.camera.zoom * 0.9)); }
 
   draw(view: ViewState, alpha: number, time: number) {
     const { ctx, camera: cam, world } = this;
     const W = cam.width, H = cam.height;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = '#cdb98c'; ctx.fillRect(0, 0, W, H);
-    // static map
-    const tl = cam.toWorld({ x: 0, y: 0 }), br = cam.toWorld({ x: W, y: H });
-    const sx = Math.max(0, tl.x), sy = Math.max(0, tl.y), ex = Math.min(world.map.width, br.x), ey = Math.min(world.map.height, br.y);
-    if (ex > sx && ey > sy) {
-      const d0 = cam.toScreen({ x: sx, y: sy }), d1 = cam.toScreen({ x: ex, y: ey });
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(this.mapCanvas, sx * MAP_SCALE, sy * MAP_SCALE, (ex - sx) * MAP_SCALE, (ey - sy) * MAP_SCALE, d0.x, d0.y, d1.x - d0.x, d1.y - d0.y);
-    }
-    // borders (world transform)
-    this.borders.update(world);
-    ctx.save();
-    ctx.setTransform(this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom, this.dpr * (W / 2 - cam.x * cam.zoom), this.dpr * (H / 2 - cam.y * cam.zoom));
-    for (const b of this.borders.borders) {
-      ctx.fillStyle = hexToRgba(b.color, 0.17); ctx.fill(b.path, 'evenodd');
-    }
-    ctx.lineJoin = 'round';
-    for (const b of this.borders.borders) {
-      ctx.strokeStyle = hexToRgba(b.color, 0.35); ctx.lineWidth = 6 / cam.zoom; ctx.stroke(b.path);
-      ctx.strokeStyle = b.color; ctx.lineWidth = 2 / cam.zoom; ctx.stroke(b.path);
-    }
-    ctx.restore();
+    // static layer: parchment map + borders, composed on influence events and cached per camera view
+    this.drawStaticLayer();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     const k = this.iconScale();
@@ -119,7 +153,7 @@ export class Renderer {
     // armies (garrisons are shown on their settlement)
     for (const a of world.state.armies) {
       if (a.status === 'garrison') continue;
-      const p = cam.toScreen(this.armyPos(a, alpha)); if (!visible(p)) continue;
+      const p = this.armyScreen(a, alpha); if (!visible(p)) continue;
       this.drawArmy(a, p, k, a.id === view.selectedArmyId, time);
     }
 

@@ -137,5 +137,5 @@ export function drainPopulation(world: World, nation: number, soldiers: number) 
 
 export function levyDurationTicks(world: World, n: Nation, soldiers: number): number {
   const a = world.data.balance.army;
-  return ticks(world, a.levySecondsPer100 * (soldiers / 100) * government(world, n.id).levyTime);
+  return ticks(world, a.levySecondsPer100 * (soldiers / a.levySoldiersUnit) * government(world, n.id).levyTime);
 }

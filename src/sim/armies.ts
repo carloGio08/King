@@ -147,7 +147,7 @@ export function splitArmy(world: World, a: Army, soldiers: number): Army | null 
   const n = Math.floor(soldiers);
   if (n < 1 || n >= a.soldiers) return null;
   const share = n / a.soldiers;
-  const off = cells(world, 0.75);
+  const off = cells(world, world.data.balance.army.splitOffsetCells);
   const p = nearestPassable(world.map, a.x + off, a.y + off);
   const b = createArmy(world, a.nation, p.x, p.y, n, a.morale);
   b.supplies = a.supplies * share;
@@ -191,7 +191,7 @@ function processOrders(world: World, a: Army) {
       const t = getArmy(world, o.targetId);
       if (!t || world.state.tick >= o.until) { popOrder(a); return; }
       a.status = 'moving';
-      moveToward(world, a, t, cells(world, 1));
+      moveToward(world, a, t, cells(world, b.army.pursueArriveCells));
       return;
     }
     case 'attack': {
@@ -349,7 +349,7 @@ function postureBehaviour(world: World, a: Army) {
     const threat = enemies.find((e) => effectiveForce(world, e) > mine);
     if (!threat) return;
     const refuge = nearestRefuge(world, a.nation, a);
-    if (refuge && distance(refuge, threat) > distance(refuge, a) * 0.5) {
+    if (refuge && distance(refuge, threat) > distance(refuge, a) * world.data.ai.heuristics.evadeRefugeRatio) {
       giveOrders(world, a, [{ kind: 'retreat', settlementId: refuge.id, x: refuge.x, y: refuge.y }], false);
     } else {
       const dx = a.x - threat.x, dy = a.y - threat.y, d = Math.hypot(dx, dy) || 1;
