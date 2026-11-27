@@ -39,7 +39,7 @@ export class Renderer {
   constructor(public canvas: HTMLCanvasElement, public world: World) {
     this.ctx = canvas.getContext('2d')!;
     this.camera = new Camera(world.map.width, world.map.height);
-    this.mapCanvas = renderStaticMap(world.map, world.state.seed);
+    this.mapCanvas = renderStaticMap(world.map, world.state.seed, world.data);
     this.composed = document.createElement('canvas');
     this.composed.width = this.mapCanvas.width; this.composed.height = this.mapCanvas.height;
     this.resize();

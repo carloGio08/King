@@ -4,9 +4,10 @@ import { startBattle, rout } from '../src/sim/combat';
 import { issue } from '../src/sim/world';
 import { effectiveForce } from '../src/sim/quality';
 
+/** Battles last 10–40 s (faster than the original 30–90 s target, by request). */
 describe('battle acceptance: 2:1', () => {
   for (const [sa, sb, gen] of [[2000, 1000, false], [600, 300, false], [1000, 1000, true]] as const) {
-    it(`${sa} vs ${sb}${gen ? ' (force doubled by quality)' : ''}: wins in 30–90 s, <20% losses, loser routs`, () => {
+    it(`${sa} vs ${sb}${gen ? ' (force doubled by quality)' : ''}: wins in 10–40 s, <20% losses, loser routs`, () => {
       const w = blankWorld({ width: 1600, height: 800 });
       town(w, 100, 400, 'city', 0, 500); town(w, 1500, 400, 'city', 1, 500); refresh(w);
       const A = army(w, 0, 790, 400, sa, 80), B = army(w, 1, 810, 400, sb, 80);
@@ -18,8 +19,8 @@ describe('battle acceptance: 2:1', () => {
       const battle = w.state.battles[0];
       expect(battle).toBeDefined();
       const t = runUntil(w, () => !w.state.battles.includes(battle), 300);
-      expect(t).toBeGreaterThanOrEqual(30);
-      expect(t).toBeLessThanOrEqual(90);
+      expect(t).toBeGreaterThanOrEqual(10);
+      expect(t).toBeLessThanOrEqual(40);
       expect(battle.lossesA / battle.startSoldiersA).toBeLessThan(0.2);
       expect(w.state.armies.includes(B)).toBe(true);
       expect(B.status).toBe('routing');
@@ -28,12 +29,12 @@ describe('battle acceptance: 2:1', () => {
       expect(B.defeats).toBe(1);
     });
   }
-  it('equal armies fight 30–120 s', () => {
+  it('equal armies fight 10–40 s', () => {
     const w = blankWorld({ width: 1600, height: 800 });
     const A = army(w, 0, 790, 400, 1000), B = army(w, 1, 810, 400, 1000);
     const b = startBattle(w, A, B);
     const t = runUntil(w, () => !w.state.battles.includes(b), 300);
-    expect(t).toBeGreaterThanOrEqual(30); expect(t).toBeLessThanOrEqual(120);
+    expect(t).toBeGreaterThanOrEqual(10); expect(t).toBeLessThanOrEqual(40);
   });
   it('defensive armies do not start battles; aggressive ones do', () => {
     const w = blankWorld({ width: 1600, height: 800 });
@@ -60,10 +61,11 @@ describe('battle acceptance: 2:1', () => {
 });
 
 describe('rout and retreat', () => {
-  it('routs toward the nearest refuge at least 25 cells from the fight, locked for 30 s, +50% speed', () => {
+  it('routs toward the nearest refuge at least N cells from the fight, locked, +50% speed', () => {
     const w = blankWorld({ width: 1600, height: 800 });
     const near = town(w, 700, 400, 'village', 0, 100);  // 12.5 cells: too close
-    const good = town(w, 400, 400, 'village', 0, 100);  // 50 cells
+    const good = town(w, 400, 400, 'village', 0, 100);  // 50 cells (≥ routMinRefugeDistCells)
+    expect(w.data.balance.combat.routMinRefugeDistCells).toBeLessThan(50);
     const far = town(w, 100, 700, 'village', 0, 100);
     town(w, 1500, 400, 'city', 1, 500);
     refresh(w);
@@ -76,7 +78,7 @@ describe('rout and retreat', () => {
     const r = issueAndCheck(w, B.id);
     expect(r).toBe(false);
     const x0 = B.x; runSeconds(w, 2); const v = Math.abs(B.x - x0) / 2;
-    expect(v).toBeCloseTo(9 * 1.5, 0);
+    expect(v).toBeCloseTo(w.data.balance.army.speed * w.data.balance.combat.routSpeedMult, 0);
     runUntil(w, () => B.status === 'garrison', 120);
     expect(B.garrisonOf).toBe(good.id);
     const m = B.morale; runSeconds(w, 20);

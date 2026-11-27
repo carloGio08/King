@@ -19,8 +19,9 @@ function siegeTime(type: SettlementType, garrison: number, mode: 'blockade' | 'a
   return runUntil(w, () => !!target.pendingOutcome || target.owner !== 1, 3000);
 }
 
+/** Faster than the original 2/5/12 min references, by request: village ~10 s, city ~25 s, castle ~60 s. */
 describe('siege reference durations (1000 soldiers, quality 1)', () => {
-  const ref: [SettlementType, number][] = [['village', 120], ['city', 300], ['castle', 720]];
+  const ref: [SettlementType, number][] = [['village', 10], ['city', 25], ['castle', 60]];
   for (const [type, secs] of ref) {
     it(`${type}: empty ≈ ${secs} s, with 500 garrison ≈ double`, () => {
       const empty = siegeTime(type, 0);
@@ -34,7 +35,7 @@ describe('siege reference durations (1000 soldiers, quality 1)', () => {
   }
   it('assault doubles the bar speed but costs soldiers', () => {
     const t = siegeTime('village', 0, 'assault');
-    expect(t).toBeGreaterThan(54); expect(t).toBeLessThan(66);
+    expect(t).toBeGreaterThan(4.5); expect(t).toBeLessThan(6);
   });
   it('a too-weak besieger cannot progress (force < 50 × D) and the bar falls', () => {
     const w = blankWorld({ width: 1600, height: 800 });

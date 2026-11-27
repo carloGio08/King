@@ -16,7 +16,7 @@ import { applyCommand, type CommandResult } from '../commands/apply';
 import type { Command } from '../commands/types';
 import type { Difficulty, GameState, Nation, NationKind, Personality, StaticMap, Vec, World } from './types';
 
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2; // bump when map generation or state shape changes (old saves are discarded)
 
 export interface WorldOptions {
   seed: number;

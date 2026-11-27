@@ -27,8 +27,8 @@ npm run typecheck
 | Una città nemica ferma l'espansione del confine | `tests/borders.test.ts` |
 | Unire e dividere conservano i soldati | `tests/armies.test.ts` |
 | La rotta porta al rifugio giusto (≥ 25 celle, blocco 30 s, +50% velocità) | `tests/combat.test.ts` |
-| Battaglia 2:1: vittoria in 30–90 s, perdite < 20%, il perdente rompe la linea senza essere annientato | `tests/combat.test.ts` |
-| Durate di assedio (villaggio ~2 min, città ~5, castello ~12; guarnigione di 500 ≈ ×2) | `tests/siege.test.ts` |
+| Battaglia 2:1: vittoria in 10–40 s (richiesta successiva; in origine 30–90 s), perdite < 20%, il perdente rompe la linea senza essere annientato | `tests/combat.test.ts` |
+| Durate di assedio (villaggio ~10 s, città ~25 s, castello ~60 s con 1000 soldati; guarnigione di 500 ≈ ×2) | `tests/siege.test.ts` |
 | Assimilare e distruggere producono lo stato corretto | `tests/siege.test.ts` |
 | Stesso seed + stessi comandi = stesso risultato (anche dopo salvataggio/ripresa e replay del log) | `tests/determinism.test.ts` |
 | Partita completa contro 3 IA fino a vittoria o sconfitta, senza errori | `tests/fullgame.test.ts` |
@@ -52,10 +52,10 @@ Prestazioni misurate (Chromium headless, rendering software, viewport iPad Pro 1
 Tutte modificabili nei file in `src/data/`.
 
 **Mappa e confini**
-1. Mappa 2400×1600, celle da 8 (300×200). Catene principali (2 verticali + 1 orizzontale) che dividono la mappa in zone; le capitali sono messe in zone diverse *prima* di scavare i valichi (quindi separate da montagne), poi ogni catena riceve valichi stretti (~3 celle) ogni 220–360 unità. Una flood fill finale riempie le sacche minuscole e scava un corridoio verso le sacche grandi: tutta la mappa è connessa (verificato nei test).
-2. Influenza = forza del tipo × (1 − distanza di cammino / raggio). Forze: villaggio 1,0, città 1,6, castello 1,3. Per nazione si prende il **massimo** fra i suoi insediamenti (`influence.combine`, alternativa `"sum"`). Soglia minima 0,05; a parità resta il proprietario precedente.
+1. Mappa 3600×2400 (ingrandita rispetto ai 2400×1600 originali), celle da 8 (450×300). I biomi usano rumore con *domain warping* per forme organiche; il disegno sfuma i colori fra un bioma e l'altro (`map.biomeBlend`). Catene principali (2 verticali + 1 orizzontale) che dividono la mappa in zone; le capitali sono messe in zone diverse *prima* di scavare i valichi (quindi separate da montagne), poi ogni catena riceve valichi stretti (~3 celle) ogni 300–480 unità. Una flood fill finale riempie le sacche minuscole e scava un corridoio verso le sacche grandi: tutta la mappa è connessa (verificato nei test).
+2. Raggi d'influenza ampliati: villaggio 16 celle, città 28, castello 20 (in origine 10/18/12). Influenza = forza del tipo × (1 − distanza di cammino / raggio). Forze: villaggio 1,0, città 1,6, castello 1,3. Per nazione si prende il **massimo** fra i suoi insediamenti (`influence.combine`, alternativa `"sum"`). Soglia minima 0,05; a parità resta il proprietario precedente.
 3. La crescita animata (10 s, ricalcolo a passi di 1 s) si applica a ogni aumento di raggio: accampamento → villaggio, villaggio → città/castello. Il ricalcolo avviene solo su eventi (cambio proprietario/tipo/livello e passi dell'animazione).
-4. Un accampamento si può fondare ovunque sia percorribile, nel proprio territorio o in zona senza proprietario, ad almeno 10 celle da altri insediamenti. Il costo si paga all'inizio dei 20 s. Fondare entro quella distanza da una rovina spenta la riprende.
+4. Un accampamento si può fondare ovunque sia percorribile, nel proprio territorio o in zona senza proprietario, ad almeno 15 celle da altri insediamenti. Il costo si paga all'inizio dei 20 s. Fondare entro quella distanza da una rovina spenta la riprende.
 
 **Economia e popolazione**
 5. "Reclutare toglie popolazione alla produzione": la produzione è moltiplicata per `0,5 + 0,5 × pop/popMax` (`economy.popProductionMin`).
@@ -73,7 +73,7 @@ Tutte modificabili nei file in `src/data/`.
 
 **Combattimento**
 15. Il bonus difesa ×1,25 va a chi viene attaccato (non a chi inizia) se è entro 3 celle da un proprio insediamento, e alla guarnigione che fa una sortita.
-16. Morale per round: −(0,9 × % perdite + 6 × svantaggio di quota oltre 0,5 + 0,3) + 2 × vantaggio di quota oltre 0,5. Con questi valori: 2:1 → ~42 s, il vincitore perde ~11%; forze pari → ~100 s.
+16. Battaglie rapide (richiesta successiva): un round al secondo, perdite 2,5% × quota nemica. Morale per round: −(1,0 × % perdite + 8 × svantaggio di quota oltre 0,5 + 0,6) + 2 × vantaggio oltre 0,5. Risultato: 2:1 → ~15 s (il vincitore perde ~10%), forze pari → ~33 s, 3:1 → ~13 s. La rotta blocca gli ordini per 15 s.
 17. Se entrambi scendono a 20 nello stesso round, rompe chi ha meno morale; a parità rompono entrambi.
 18. Rinforzi: gli eserciti alleati fermi, in marcia o che fondano entro 20 celle si dirigono alla battaglia; chi assedia o è in guarnigione no.
 19. Inseguimento: le perdite (3–8%, dimezzate dal Maestro della ritirata) sono applicate alla rotta; il vincitore segue per 6 s.
@@ -81,17 +81,17 @@ Tutte modificabili nei file in `src/data/`.
 21. Generale perso in rotta: 20%, metà catturato e metà ucciso. Livelli a 0/2/5/9/14 punti (1 per vittoria o assedio riuscito).
 
 **Assedio**
-22. La forza della guarnigione in D non include il ×1,25 (la difesa è già nel valore base). `k = 1/600`: 1000 soldati Q=1 → villaggio 120 s, città 300 s, castello 720 s.
+22. Assedi rapidi (richiesta successiva): `k = 0,02`, quindi 1000 soldati Q=1 → villaggio ~10 s, città ~25 s, castello ~60 s (il rapporto fra i tipi resta quello della formula D). La forza della guarnigione in D non include il ×1,25.
 23. Con la soglia `50 × D`, 1000 soldati Q=1 **non possono** assediare un castello difeso da 500 (D = 24, serve forza ≥ 1200): il test del raddoppio sul castello usa 1250 soldati (il rapporto ×2 non dipende dalla forza).
-24. Assalto: barra ×2; il "round" d'assedio dura 5 s (`siege.roundSeconds`), con 1% di perdite a round.
-25. Ogni insediamento ha scorte d'assedio in secondi (accampamento 60, villaggio 180, città 300, castello 480): sotto assedio calano di 1/s; a zero la difesa scende fino al 30% e il morale della guarnigione −0,15/s. A morale 20 la guarnigione rompe e fugge. L'assediante si avvicina a 5 celle; un solo paese per volta può assediare un insediamento; senza forza sufficiente la barra scende di 0,25/s.
+24. Assalto: barra ×2; il round d'assedio dura 1 s, con 1% di perdite a round.
+25. Ogni insediamento ha scorte d'assedio in secondi (accampamento 8, villaggio 15, città 25, castello 40): sotto assedio calano di 1/s; a zero la difesa scende fino al 30% e il morale della guarnigione −1,5/s. A morale 20 la guarnigione rompe e fugge. L'assediante si avvicina a 5 celle; un solo paese per volta può assediare un insediamento; senza forza sufficiente la barra scende di 3/s.
 26. Durante la scelta (30 s) l'insediamento non produce e non accetta rifugi. Anche l'assimilazione dà un bottino (base del tipo × scorte); distruggere dà 2,5×. Gli accampamenti conquistati spariscono, senza bottino.
 
 **IA, scenario, vittoria**
 27. Ogni nazione maggiore parte con 400 soldati, 300 di ogni risorsa; le tribù con 120 soldati in guarnigione per insediamento e governo tribale. Capitale di una tribù = il suo primo villaggio.
 28. Vittoria per capitali: ogni altra nazione maggiore è eliminata oppure la sua capitale *originale* è tua (assimilata) o è stata distrutta da te. Le tribù non contano per questa condizione, ma la loro popolazione conta per il 60%. Se una nazione IA vince, il giocatore perde.
 29. Difficoltà: intervallo decisionale (facile 4–5 s, normale 3–4 s, difficile 2–3 s) e aggressività (soglia di vittoria minima mai sotto il 45%). L'IA usa gli stessi comandi del giocatore (`issue` + `validateCommand`), senza bonus.
-30. Durata: con i ritmi di produzione fissati dal documento (12/8/4 al minuto) una partita IA contro IA dura ~3–4 ore di gioco.
+30. Durata: con battaglie e assedi rapidi una partita IA contro IA dura ~1–2 ore di gioco. L'IA recluta a blocchi (quando il pool supera il 60% del tetto) e riunisce gli eserciti fermi prima di attaccare. Velocità degli eserciti 13 u/s: la mappa più grande si attraversa sempre in ~4,5 min.
 
 ## Guida al bilanciamento
 
@@ -103,14 +103,14 @@ Tutte modificabili nei file in `src/data/`.
 | Dimensione degli eserciti | `governments.*.recruitFraction`, `economy.poolCapMultiplier`, `poolRefillPerMinute`, crescita in `biomes.growthPerMinute` | `economy.test.ts` |
 | Freno all'espansione | `economy.upkeepPerExtraSettlement`, `upkeepFreeSettlements`, `settlement.foundCost`, `minSpacingCells` | `fullgame.test.ts` |
 | Logistica | `army.supplyMaxSeconds`, `supplyRefillPerSecond`, `supplyFoodCostPerSoldierSecond` | `armies.test.ts` |
-| Velocità della partita | `army.speed` (traversata ≈ 2400 / 9 ≈ 4,5 min), `time.debugSpeed` | `armies.test.ts` |
+| Velocità della partita | `army.speed` (traversata ≈ 3600 / 13 ≈ 4,6 min), `time.debugSpeed` | `armies.test.ts` |
 | Aggressività dell'IA | `ai.personalities.*`, `ai.difficulty.*`, `capitalTargetMult` | `fullgame.test.ts` |
 
 Per aggiungere un governo basta una voce in `governments.json` (verificato da un test che ne aggiunge uno al volo). Lo stesso vale per i tratti dei generali in `generals.json`.
 
 ## Comandi di gioco
 
-- **Tocca** un esercito per selezionarlo, poi tocca la mappa per muoverlo; un nemico per attaccarlo; un insediamento nemico per assediarlo; un tuo insediamento per rifugiarti. La linea tratteggiata mostra percorso e tempo di arrivo.
+- **Trascina** un tuo esercito verso la meta (oppure toccalo e poi tocca la meta): la freccia dice cosa succederà — muovere, attaccare un esercito, assediare un insediamento nemico, rifugiarsi in un tuo insediamento, unirsi a un tuo esercito — e il tempo di arrivo.
 - **Trascina** per spostare la mappa, **pizzica** o **rotella** per lo zoom, tocca la **minimappa** per saltare.
-- Pulsanti del pannello: Muovi, Fonda, Rifugiati, Assedia (Blocco/Assalto), Ritirati, Unisci, Dividi (cursore), Postura, Coda ordini (waypoint; su desktop anche Maiusc+clic), Nomina generale (nella capitale).
+- Pannello dell'esercito: Fonda (qui o alla meta del movimento in corso), Rifugio, Ritirati, Postura (tocca per cambiare). In «Altro»: Dividi, Unisci a…, Coda ordini (su desktop anche Maiusc+clic), modo d'assedio, Generale.
 - Tocca la capitale per reclutare e cambiare governo.

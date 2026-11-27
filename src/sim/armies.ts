@@ -295,6 +295,7 @@ function tickSupplies(world: World, a: Army) {
   const besieged = garrison ? isBesieged(world, garrison.id) : false;
   const own = a.status !== 'battle' && ownerAt(world, a.x, a.y) === a.nation;
   const max = supplyMax(world, a);
+  if (a.supplies > max) a.supplies = max; // food of fallen or deserted soldiers is lost with them
   let fed = false;
   if ((garrison && !besieged) || (!garrison && own)) {
     fed = true;

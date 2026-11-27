@@ -97,3 +97,11 @@ input[type=range] { flex: 1; min-width: 140px; height: 36px; accent-color: var(-
   .ph h2 { font-size: 15px; }
   .stats { grid-template-columns: 1fr 1fr; font-size: 12px; }
 }
+.stats.compact { grid-template-columns: repeat(4, auto); justify-content: start; gap: 2px 18px; }
+.btns.main button { flex: 1 1 auto; min-height: 46px; font-size: 15px; }
+.more { border-top: 1px dashed rgba(43,33,24,.4); margin-top: 4px; padding-top: 4px; }
+.sub.hint { margin-top: 4px; font-style: italic; }
+@media (max-width: 700px) {
+  .stats.compact { grid-template-columns: 1fr 1fr; }
+  .btns.main button { min-height: 44px; font-size: 13px; padding: 5px 6px; }
+}

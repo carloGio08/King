@@ -4,15 +4,15 @@ interface Step { title: string; text: string; done: (w: World, p: number, base: 
 interface Baseline { armies: number; camps: number; levies: number }
 
 const STEPS: Step[] = [
-  { title: 'Muovere', text: 'Tocca il tuo esercito (la bandiera), poi tocca un punto della mappa. La linea tratteggiata mostra il percorso e il tempo di arrivo.',
+  { title: 'Muovere', text: 'Trascina il tuo esercito (la bandiera) verso un punto della mappa, oppure toccalo e poi tocca la meta. La freccia dice cosa farà: muovere, attaccare, assediare o rifugiarsi.',
     done: (w, p) => w.state.armies.some((a) => a.nation === p && (a.orders.length > 0 || a.status === 'moving')) },
-  { title: 'Fondare un accampamento', text: 'Porta un esercito in una zona libera (fuori dai confini altrui), poi premi «Fonda». L\'esercito resta fermo 20 secondi (30 oro, 50 materiali).',
+  { title: 'Fondare un accampamento', text: 'Muovi un esercito verso una zona libera (fuori dai confini altrui) e premi «Fonda»: fonda lì appena arriva. Resta fermo 20 secondi (30 oro, 50 materiali).',
     done: (w, p, b) => w.state.settlements.filter((s) => s.owner === p && s.type === 'camp').length > b.camps || w.state.settlements.some((s) => s.owner === p && s.upgrade) },
   { title: 'Potenziare', text: 'Tocca l\'accampamento e premi «Potenzia → Villaggio». Solo i villaggi, le città e i castelli spostano il confine.',
     done: (w, p) => w.state.settlements.some((s) => s.owner === p && s.upgrade !== null) },
   { title: 'Reclutare', text: 'Tocca la capitale (la città con la corona), scegli quanti soldati con il cursore e premi «Recluta». Reclutare toglie popolazione alla produzione.',
     done: (w, p, b) => w.state.nations[p].levies.length > 0 || w.state.armies.filter((a) => a.nation === p).length > b.armies },
-  { title: 'Assediare', text: 'Seleziona un esercito e tocca un insediamento nemico: inizia l\'assedio. L\'anello mostra l\'avanzamento. Battaglie e assedi si vincono col morale.',
+  { title: 'Assediare', text: 'Trascina un esercito su un insediamento nemico: inizia l\'assedio. L\'anello mostra l\'avanzamento. Battaglie e assedi si vincono col morale.',
     done: (w, p) => w.state.sieges.some((s) => s.nation === p) },
 ];
 

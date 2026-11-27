@@ -48,15 +48,16 @@ describe('merge and split', () => {
 describe('movement and orders', () => {
   it('moves at the configured speed and follows queued waypoints', () => {
     const w = blankWorld({ width: 1200, height: 480 });
+    const v = w.data.balance.army.speed;
     const a = army(w, 0, 100, 100, 100);
-    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 190, y: 100 });
-    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 190, y: 190, queue: true });
+    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 100 + 20 * v, y: 100 });
+    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 100 + 20 * v, y: 100 + 10 * v, queue: true });
     runSeconds(w, 5);
-    expect(a.x).toBeCloseTo(145, 0);
-    runSeconds(w, 5.2);
-    expect(a.x).toBeCloseTo(190, 0);
+    expect(a.x).toBeCloseTo(100 + 5 * v, 0);
+    runSeconds(w, 15.2);
+    expect(a.x).toBeCloseTo(100 + 20 * v, 0);
     runSeconds(w, 10.2);
-    expect(a.y).toBeCloseTo(190, 0);
+    expect(a.y).toBeCloseTo(100 + 10 * v, 0);
     expect(a.status).toBe('idle');
   });
   it('supplies drain outside own territory and refill inside it', () => {

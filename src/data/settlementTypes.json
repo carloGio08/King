@@ -1,7 +1,72 @@
 {
-  "camp":    { "name": "Accampamento", "productionFactor": 0,   "popMax": 0,    "defenseBase": 1,  "garrisonCapacity": 500,  "emitsInfluence": false, "foodStoreSeconds": 60,  "loot": { "gold": 0,   "food": 0,   "materials": 0 } },
-  "village": { "name": "Villaggio",    "productionFactor": 1,   "popMax": 200,  "defenseBase": 2,  "garrisonCapacity": 800,  "emitsInfluence": true,  "foodStoreSeconds": 180, "loot": { "gold": 40,  "food": 40,  "materials": 30 } },
-  "city":    { "name": "Città",        "productionFactor": 3,   "popMax": 1000, "defenseBase": 5,  "garrisonCapacity": 1500, "emitsInfluence": true,  "foodStoreSeconds": 300, "loot": { "gold": 150, "food": 150, "materials": 100 } },
-  "castle":  { "name": "Castello",     "productionFactor": 0.5, "popMax": 300,  "defenseBase": 12, "garrisonCapacity": 3000, "emitsInfluence": true,  "foodStoreSeconds": 480, "loot": { "gold": 80,  "food": 80,  "materials": 120 } },
-  "ruin":    { "name": "Rovina",       "productionFactor": 0,   "popMax": 0,    "defenseBase": 0,  "garrisonCapacity": 0,    "emitsInfluence": false, "foodStoreSeconds": 0,   "loot": { "gold": 0,   "food": 0,   "materials": 0 } }
+  "camp": {
+    "name": "Accampamento",
+    "productionFactor": 0,
+    "popMax": 0,
+    "defenseBase": 1,
+    "garrisonCapacity": 500,
+    "emitsInfluence": false,
+    "foodStoreSeconds": 8,
+    "loot": {
+      "gold": 0,
+      "food": 0,
+      "materials": 0
+    }
+  },
+  "village": {
+    "name": "Villaggio",
+    "productionFactor": 1,
+    "popMax": 200,
+    "defenseBase": 2,
+    "garrisonCapacity": 800,
+    "emitsInfluence": true,
+    "foodStoreSeconds": 15,
+    "loot": {
+      "gold": 40,
+      "food": 40,
+      "materials": 30
+    }
+  },
+  "city": {
+    "name": "Città",
+    "productionFactor": 3,
+    "popMax": 1000,
+    "defenseBase": 5,
+    "garrisonCapacity": 1500,
+    "emitsInfluence": true,
+    "foodStoreSeconds": 25,
+    "loot": {
+      "gold": 150,
+      "food": 150,
+      "materials": 100
+    }
+  },
+  "castle": {
+    "name": "Castello",
+    "productionFactor": 0.5,
+    "popMax": 300,
+    "defenseBase": 12,
+    "garrisonCapacity": 3000,
+    "emitsInfluence": true,
+    "foodStoreSeconds": 40,
+    "loot": {
+      "gold": 80,
+      "food": 80,
+      "materials": 120
+    }
+  },
+  "ruin": {
+    "name": "Rovina",
+    "productionFactor": 0,
+    "popMax": 0,
+    "defenseBase": 0,
+    "garrisonCapacity": 0,
+    "emitsInfluence": false,
+    "foodStoreSeconds": 0,
+    "loot": {
+      "gold": 0,
+      "food": 0,
+      "materials": 0
+    }
+  }
 }

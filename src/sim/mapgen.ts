@@ -1,4 +1,4 @@
-import type { GameData } from './data';
+import type { BiomeId, GameData } from './data';
 import { BIOME_IDS } from './data';
 import { ValueNoise } from './noise';
 import { Rng, hashSeed } from './rng';
@@ -110,23 +110,48 @@ export function ensureConnected(map: StaticMap, smallPocket: number, corridorHal
   }
 }
 
+/** Continuous biome noise: elevation-like `e` and moisture-like `m`, with domain warping for organic shapes. */
+export function biomeField(seed: number, data: GameData): (x: number, y: number) => { e: number; m: number } {
+  const cfg = data.balance.map;
+  const nE = new ValueNoise(hashSeed(seed, 2)), nM = new ValueNoise(hashSeed(seed, 3));
+  const wX = new ValueNoise(hashSeed(seed, 5)), wY = new ValueNoise(hashSeed(seed, 6));
+  const f = cfg.biomeNoiseScale, wf = cfg.biomeWarpScale, wa = cfg.biomeWarp;
+  return (x, y) => {
+    const qx = x + (wX.fbm(x * wf, y * wf, 2) - 0.5) * 2 * wa;
+    const qy = y + (wY.fbm(x * wf + 31.4, y * wf - 12.7, 2) - 0.5) * 2 * wa;
+    return { e: nE.fbm(qx * f, qy * f, cfg.biomeOctaves), m: nM.fbm(qx * f + 17.3, qy * f - 9.1, cfg.biomeOctaves) };
+  };
+}
+
+export function classifyBiome(data: GameData, e: number, m: number): BiomeId {
+  const cfg = data.balance.map;
+  if (e > cfg.hillThreshold) return 'hill';
+  if (m > cfg.forestThreshold) return 'forest';
+  if (m < cfg.steppeThreshold) return 'steppe';
+  return 'plain';
+}
+
+/** Soft biome weights (plain, forest, hill, steppe) around the classification thresholds, for rendering. */
+export function biomeWeights(data: GameData, e: number, m: number): [number, number, number, number] {
+  const cfg = data.balance.map, w = cfg.biomeBlend;
+  const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const hill = ss(cfg.hillThreshold - w, cfg.hillThreshold + w, e);
+  const forest = ss(cfg.forestThreshold - w, cfg.forestThreshold + w, m) * (1 - hill);
+  const steppe = (1 - ss(cfg.steppeThreshold - w, cfg.steppeThreshold + w, m)) * (1 - hill);
+  return [Math.max(0, 1 - hill - forest - steppe), forest, hill, steppe];
+}
+
 export function generateMap(seed: number, data: GameData): StaticMap {
   const cfg = data.balance.map;
   const map = createEmptyMap(cfg.width, cfg.height, cfg.cellSize);
   const rng = new Rng(hashSeed(seed, 1));
   const W = cfg.width, H = cfg.height, cs = cfg.cellSize;
 
-  // --- biomes (low-frequency noise)
-  const nE = new ValueNoise(hashSeed(seed, 2)), nM = new ValueNoise(hashSeed(seed, 3));
+  // --- biomes (low-frequency domain-warped noise, shared with the renderer for soft edges)
+  const field = biomeField(seed, data);
   for (let cy = 0; cy < map.gh; cy++) for (let cx = 0; cx < map.gw; cx++) {
-    const x = (cx + 0.5) * cs, y = (cy + 0.5) * cs;
-    const e = nE.fbm(x * cfg.biomeNoiseScale, y * cfg.biomeNoiseScale, cfg.biomeOctaves);
-    const m = nM.fbm(x * cfg.biomeNoiseScale + 17.3, y * cfg.biomeNoiseScale - 9.1, cfg.biomeOctaves);
-    let b = 'plain';
-    if (e > cfg.hillThreshold) b = 'hill';
-    else if (m > cfg.forestThreshold) b = 'forest';
-    else if (m < cfg.steppeThreshold) b = 'steppe';
-    map.biome[cy * map.gw + cx] = BIOME_IDS.indexOf(b as any);
+    const { e, m } = field((cx + 0.5) * cs, (cy + 0.5) * cs);
+    map.biome[cy * map.gw + cx] = BIOME_IDS.indexOf(classifyBiome(data, e, m));
   }
 
   // --- main mountain chains (span the whole map, partition it into zones)

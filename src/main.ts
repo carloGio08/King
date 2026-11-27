@@ -1,4 +1,4 @@
-import { createWorld, fromSave } from './sim/world';
+import { createWorld, fromSave, STATE_VERSION } from './sim/world';
 import { loadData } from './sim/data';
 import { App } from './ui/app';
 import { clearSave, loadGame } from './platform/save';
@@ -23,7 +23,8 @@ function launch(world: World) {
 
 async function showTitle(fromGame = false) {
   const ov = document.getElementById('overlay')!;
-  const save = fromGame ? null : await loadGame();
+  const loaded = fromGame ? null : await loadGame();
+  const save = loaded && loaded.version === STATE_VERSION ? loaded : null;
   const d = loadData();
   ov.innerHTML = `<div class="box parch">
     <h1>KING</h1><p><i>Regni di pergamena</i> — strategia in tempo reale. Territorio, popolazione, morale.</p>

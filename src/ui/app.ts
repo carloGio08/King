@@ -16,9 +16,10 @@ import { capitalOf, isCapital, canFoundAt } from '../sim/settlements';
 import { growthPerMinute, settlementProduction, totalSoldiers, upkeepPerMinute, levyDurationTicks } from '../sim/economy';
 import { lootFor, assimilationSeconds, settlementDefense } from '../sim/siege';
 import { moraleColor } from '../render/icons';
+import { armySpeed } from '../sim/armies';
 import { ownerAt } from '../sim/influence';
 
-type Mode = null | 'move' | 'found' | 'merge' | 'siege' | 'refuge';
+type Mode = null | 'merge';
 type Selection = { kind: 'army' | 'settlement'; id: number } | null;
 
 const STATUS_TEXT: Record<Army['status'], string> = {
@@ -36,6 +37,7 @@ export class App {
   mode: Mode = null;
   queue = false;
   siegeMode: SiegeMode = 'blockade';
+  showMore = false;
   hover: Vec | null = null;
   pings: { x: number; y: number; t: number }[] = [];
   private panelSig = '';
@@ -61,6 +63,9 @@ export class App {
     this.loop = new GameLoop(world, (alpha, now) => this.frame(alpha, now), () => this.renderer.snapshot());
     attachInput(canvas, {
       tap: (p, shift) => this.onTap(p, shift),
+      dragStart: (p) => this.beginDrag(p),
+      dragMove: (p) => { if (this.drag) this.drag.to = p; },
+      dragEnd: (p, shift) => this.endDrag(p, shift),
       pan: (dx, dy) => this.renderer.camera.pan(dx, dy),
       zoom: (p, f) => this.renderer.camera.zoomAt(p, f),
       hover: (p) => { this.hover = p ? this.renderer.camera.toWorld(p) : null; },
@@ -139,42 +144,64 @@ export class App {
 
   ping(p: Vec) { this.pings.push({ x: p.x, y: p.y, t: performance.now() }); }
 
-  onTap(screen: Vec, shift: boolean) {
-    const w = this.world, me = this.player;
+  /** What dropping/tapping at `screen` would order the army to do (used for taps, drags and the drag preview). */
+  orderAt(sel: Army, screen: Vec, queue: boolean): { cmd: Command | null; label: string; point: Vec; select?: Selection } {
+    const me = this.player;
     const wpos = this.renderer.camera.toWorld(screen);
     const hitA = this.hitArmy(screen), hitS = this.hitSettlement(screen);
+    if (this.mode === 'merge') {
+      if (hitA && hitA.nation === me && hitA.id !== sel.id) return { cmd: { type: 'merge', nation: me, armyId: sel.id, targetId: hitA.id, queue }, label: '⊕ Unisci', point: hitA };
+      return { cmd: null, label: 'Scegli un tuo esercito', point: wpos };
+    }
+    if (hitA && hitA.id !== sel.id) {
+      if (hitA.nation === me) return { cmd: { type: 'merge', nation: me, armyId: sel.id, targetId: hitA.id, queue }, label: '⊕ Unisci', point: hitA };
+      return { cmd: { type: 'attack', nation: me, armyId: sel.id, targetId: hitA.id, queue }, label: '⚔ Attacca', point: hitA };
+    }
+    if (hitS) {
+      if (hitS.owner === me) return { cmd: { type: 'refuge', nation: me, armyId: sel.id, settlementId: hitS.id, queue }, label: '🏠 Rifugio', point: hitS };
+      if (hitS.owner !== null) return { cmd: { type: 'siege', nation: me, armyId: sel.id, settlementId: hitS.id, mode: this.siegeMode, queue }, label: this.siegeMode === 'assault' ? '🏰 Assalto' : '🏰 Assedia', point: hitS };
+      if (hitS.type === 'ruin') return { cmd: { type: 'found', nation: me, armyId: sel.id, x: hitS.x, y: hitS.y, queue }, label: '⛺ Rifonda', point: hitS };
+    }
+    return { cmd: { type: 'move', nation: me, armyId: sel.id, x: wpos.x, y: wpos.y, queue }, label: '➜ Muovi', point: wpos };
+  }
+
+  /** Drag-to-order: press on one of your armies and drag to the target. */
+  drag: { armyId: number; to: Vec } | null = null;
+  beginDrag(screen: Vec): boolean {
+    const a = this.hitArmy(screen);
+    if (!a || a.nation !== this.player) return false;
+    this.drag = { armyId: a.id, to: screen };
+    if (this.selection?.kind !== 'army' || this.selection.id !== a.id) this.select({ kind: 'army', id: a.id });
+    return true;
+  }
+  endDrag(screen: Vec, shift: boolean) {
+    const d = this.drag; this.drag = null;
+    const a = d && getArmy(this.world, d.armyId);
+    if (!a) return;
+    const o = this.orderAt(a, screen, shift || this.queue);
+    this.mode = null;
+    if (o.cmd && this.send(o.cmd)) this.ping(o.point);
+    this.refreshPanel(true);
+  }
+
+  onTap(screen: Vec, shift: boolean) {
+    const me = this.player;
+    const hitA = this.hitArmy(screen), hitS = this.hitSettlement(screen);
     const sel = this.selectedArmy();
-    const queue = shift || this.queue;
     if (sel && sel.nation === me) {
-      const mode = this.mode;
+      if (hitA && hitA.id === sel.id) { this.select(hitS ? { kind: 'settlement', id: hitS.id } : null); return; }
+      // tapping another of your own armies selects it (drag onto it to merge)
+      if (hitA && hitA.nation === me && this.mode !== 'merge') { this.select({ kind: 'army', id: hitA.id }); return; }
+      const o = this.orderAt(sel, screen, shift || this.queue);
       this.mode = null;
-      if (mode === 'move') { if (this.send({ type: 'move', nation: me, armyId: sel.id, x: wpos.x, y: wpos.y, queue })) this.ping(wpos); this.refreshPanel(true); return; }
-      if (mode === 'found') {
-        const p = hitS && hitS.type === 'ruin' ? hitS : wpos;
-        if (this.send({ type: 'found', nation: me, armyId: sel.id, x: p.x, y: p.y, queue })) this.ping(p);
-        this.refreshPanel(true); return;
-      }
-      if (mode === 'merge') { if (hitA && hitA.nation === me && hitA.id !== sel.id) this.send({ type: 'merge', nation: me, armyId: sel.id, targetId: hitA.id, queue }); this.refreshPanel(true); return; }
-      if (mode === 'siege') { if (hitS && hitS.owner !== null && hitS.owner !== me) { if (this.send({ type: 'siege', nation: me, armyId: sel.id, settlementId: hitS.id, mode: this.siegeMode, queue })) this.ping(hitS); } this.refreshPanel(true); return; }
-      if (mode === 'refuge') { if (hitS && hitS.owner === me) { if (this.send({ type: 'refuge', nation: me, armyId: sel.id, settlementId: hitS.id, queue })) this.ping(hitS); } this.refreshPanel(true); return; }
-      if (hitA) {
-        if (hitA.id === sel.id) { this.select(hitS ? { kind: 'settlement', id: hitS.id } : null); return; }
-        if (hitA.nation === me) { this.select({ kind: 'army', id: hitA.id }); return; }
-        if (this.send({ type: 'attack', nation: me, armyId: sel.id, targetId: hitA.id, queue })) this.ping(hitA);
-        return;
-      }
-      if (hitS) {
-        if (hitS.owner === me) { if (this.send({ type: 'refuge', nation: me, armyId: sel.id, settlementId: hitS.id, queue })) this.ping(hitS); return; }
-        if (hitS.owner !== null) { if (this.send({ type: 'siege', nation: me, armyId: sel.id, settlementId: hitS.id, mode: this.siegeMode, queue })) this.ping(hitS); return; }
-      }
-      if (this.send({ type: 'move', nation: me, armyId: sel.id, x: wpos.x, y: wpos.y, queue })) this.ping(wpos);
+      if (o.cmd && this.send(o.cmd)) this.ping(o.point);
+      this.refreshPanel(true);
       return;
     }
     if (hitA && hitS && this.selection?.kind === 'army' && this.selection.id === hitA.id) this.select({ kind: 'settlement', id: hitS.id });
     else if (hitA) this.select({ kind: 'army', id: hitA.id });
     else if (hitS) this.select({ kind: 'settlement', id: hitS.id });
     else this.select(null);
-    void w;
   }
 
   // ---------------------------------------------------------------- actions
@@ -186,7 +213,20 @@ export class App {
       case 'close': this.select(null); return;
       case 'mode': this.mode = this.mode === v ? null : (v as Mode); break;
       case 'queue': this.queue = !this.queue; break;
-      case 'foundHere': if (army) this.send({ type: 'found', nation: me, armyId: army.id }); break;
+      case 'found': {
+        if (!army) break;
+        const dest = [...army.orders].reverse().find((o) => o.kind === 'move');
+        if (dest && dest.kind === 'move') this.send({ type: 'found', nation: me, armyId: army.id, x: dest.x, y: dest.y });
+        else this.send({ type: 'found', nation: me, armyId: army.id });
+        break;
+      }
+      case 'postureNext': {
+        if (!army) break;
+        const order: Army['posture'][] = ['aggressive', 'defensive', 'evade'];
+        this.send({ type: 'posture', nation: me, armyId: army.id, posture: order[(order.indexOf(army.posture) + 1) % order.length] });
+        break;
+      }
+      case 'more': this.showMore = !this.showMore; break;
       case 'refugeNearest': if (army) this.send({ type: 'refuge', nation: me, armyId: army.id }); break;
       case 'retreat': if (army) this.send({ type: 'retreat', nation: me, armyId: army.id }); break;
       case 'posture': if (army) this.send({ type: 'posture', nation: me, armyId: army.id, posture: v as Army['posture'] }); break;
@@ -221,6 +261,7 @@ export class App {
     const t = now / 1000;
     this.renderer.draw({ selectedArmyId: this.selection?.kind === 'army' ? this.selection.id : null, selectedSettlementId: this.selection?.kind === 'settlement' ? this.selection.id : null, hoverWorld: this.hover, pendingMode: this.mode }, alpha, t);
     this.drawPings(now);
+    this.drawDrag();
     if (now - this.lastUi > 250) {
       this.lastUi = now;
       this.minimap.draw();
@@ -233,6 +274,24 @@ export class App {
       this.checkGameOver();
       this.updateCatchup();
     }
+  }
+
+  drawDrag() {
+    const d = this.drag;
+    const a = d && getArmy(this.world, d.armyId);
+    if (!d || !a) return;
+    const ctx = this.renderer.ctx;
+    const from = this.renderer.armyScreen(a, this.loop.alpha);
+    const o = this.orderAt(a, d.to, this.queue);
+    const to = o.cmd && o.cmd.type !== 'move' ? this.renderer.camera.toScreen(o.point) : d.to;
+    const color = o.cmd?.type === 'attack' || o.cmd?.type === 'siege' ? '#b8463f' : o.cmd ? '#2b2118' : 'rgba(43,33,24,0.4)';
+    const ang = Math.atan2(to.y - from.y, to.x - from.x);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3; ctx.setLineDash([9, 6]);
+    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - 14 * Math.cos(ang - 0.4), to.y - 14 * Math.sin(ang - 0.4)); ctx.lineTo(to.x - 14 * Math.cos(ang + 0.4), to.y - 14 * Math.sin(ang + 0.4)); ctx.closePath(); ctx.fill();
+    if (o.cmd && o.cmd.type !== 'move') { ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(to.x, to.y, 26, 0, Math.PI * 2); ctx.stroke(); }
+    const eta = Math.hypot(o.point.x - a.x, o.point.y - a.y) / armySpeed(this.world, a);
+    this.renderer.label(`${o.label} · ${mmss(eta)}`, to.x, to.y - 36, 14, color);
   }
 
   drawPings(now: number) {
@@ -318,13 +377,13 @@ export class App {
       title: `${fmt(a.soldiers)} soldati`,
       status: statusText,
       morale: `${this.mbar(a.morale, moraleColor(a.morale))} ${Math.round(a.morale)}`,
-      food: `<span class="${ratio < w.data.balance.army.lowFoodWarning ? 'neg' : ''}">${mmss(autonomySeconds(w, a))} (${Math.round(ratio * 100)}%)</span>`,
-      quality: `×${q.total.toFixed(2)} · forza ${fmt(effectiveForce(w, a))}`,
+      food: `<span class="${ratio < w.data.balance.army.lowFoodWarning ? 'neg' : ''}">${mmss(autonomySeconds(w, a))}</span>`,
+      quality: `${fmt(effectiveForce(w, a))} (×${q.total.toFixed(2)})`,
       exp: `${Math.round(a.victories * 10) / 10} vitt. · ${Math.round(a.sieges * 10) / 10} assedi · ${Math.round(a.defeats * 10) / 10} sconf. (×${q.experience.toFixed(2)})`,
-      general: a.general ? `${esc(a.general.name)} · ${esc(t?.name ?? '')} · liv. ${a.general.level}` : 'nessuno',
+      general: a.general ? `${esc(a.general.name)} (${esc(t?.name ?? '')}, liv. ${a.general.level})` : '—',
       split: `${fmt(this.splitValue)}`,
     };
-    const sig = ['army', a.id, own, a.status, locked, inBattle, !!a.general, atCapital, a.posture, this.mode, this.queue, sieging, this.siegeMode, Math.floor(a.soldiers)].join('|');
+    const sig = ['army', a.id, own, a.status, locked, inBattle, !!a.general, atCapital, a.posture, this.mode, this.queue, sieging, this.siegeMode, Math.floor(a.soldiers), this.showMore, a.orders.length, canFoundAt(w, me, a.x, a.y).ok].join('|');
     if (!own) {
       const html = `<div class="ph"><span class="swatch" style="background:${n.color}"></span><h2>⚑ ${esc(n.name)} · <span data-f="title"></span></h2><button class="close" data-a="close">✕</button></div>
         <div class="status" data-f="status"></div>
@@ -337,35 +396,38 @@ export class App {
     const maxSplit = Math.max(1, Math.floor(a.soldiers) - 1);
     if (this.splitValue <= 0 || this.splitValue > maxSplit) this.splitValue = Math.max(1, Math.floor(a.soldiers / 2));
     const on = (b: boolean) => (b ? 'on' : '');
-    const foundOk = canFoundAt(w, me, a.x, a.y);
-    const html = `<div class="ph"><span class="swatch" style="background:${n.color}"></span><h2>⚑ Esercito · <span data-f="title"></span></h2><button class="close" data-a="close">✕</button></div>
+    const dest = [...a.orders].reverse().find((o) => o.kind === 'move');
+    const foundAt = dest && dest.kind === 'move' ? dest : a;
+    const foundOk = canFoundAt(w, me, foundAt.x, foundAt.y);
+    const postureName = { aggressive: '⚔ Aggressiva', defensive: '🛡 Difensiva', evade: '💨 Evita' }[a.posture];
+    const html = `<div class="ph"><span class="swatch" style="background:${n.color}"></span><h2>⚑ <span data-f="title"></span></h2><button class="close" data-a="close">✕</button></div>
       <div class="status" data-f="status"></div>
-      <div class="stats">
+      <div class="stats compact">
         <div><span>Morale</span> <b data-f="morale"></b></div>
-        <div><span>Cibo (autonomia)</span> <b data-f="food"></b></div>
-        <div><span>Qualità</span> <b data-f="quality"></b></div>
-        <div><span>Esperienza</span> <span data-f="exp"></span></div>
+        <div><span>Cibo</span> <b data-f="food"></b></div>
+        <div><span>Forza</span> <b data-f="quality"></b></div>
         <div><span>Generale</span> <span data-f="general"></span></div>
       </div>
-      <div class="btns">
-        <button class="${on(this.mode === 'move')}" data-a="mode:move" ${dis(lockAll)}>➜ Muovi</button>
-        <button data-a="foundHere" ${dis(lockAll || !foundOk.ok)} title="${foundOk.ok ? '' : esc(foundOk.reason)}">⛺ Fonda qui</button>
-        <button class="${on(this.mode === 'found')}" data-a="mode:found" ${dis(lockAll)}>⛺ Fonda in…</button>
-        <button data-a="refugeNearest" ${dis(lockAll || a.status === 'garrison')}>🏠 Rifugiati</button>
-        <button class="${on(this.mode === 'siege')}" data-a="mode:siege" ${dis(lockAll)}>🏰 Assedia</button>
+      <div class="btns main">
+        <button data-a="found" ${dis(lockAll || !foundOk.ok)}>⛺ Fonda${dest ? ' lì' : ''}</button>
+        <button data-a="refugeNearest" ${dis(lockAll || a.status === 'garrison')}>🏠 Rifugio</button>
         <button data-a="retreat" ${dis(locked)}>🏳 Ritirati</button>
-        <button class="${on(this.mode === 'merge')}" data-a="mode:merge" ${dis(lockAll)}>⊕ Unisci</button>
-        <button class="${on(this.queue)}" data-a="queue">⋯ Coda ordini</button>
+        <button data-a="postureNext" title="Aggressiva: intercetta · Difensiva: combatte se attaccata · Evita: si ritira dai più forti">${postureName}</button>
+        <button class="${on(this.showMore)}" data-a="more">⋯ Altro</button>
       </div>
-      ${this.mode || sieging ? `<div class="row"><span class="sub">Assedio:</span><button class="${on(this.siegeMode === 'blockade')}" data-a="siegeMode:blockade">Blocco</button><button class="${on(this.siegeMode === 'assault')}" data-a="siegeMode:assault">Assalto (×2, −1% a round)</button></div>` : ''}
-      ${this.mode ? `<div class="sub">${({ move: 'Tocca la destinazione.', found: 'Tocca dove fondare l\'accampamento.', merge: 'Tocca un tuo esercito da raggiungere.', siege: 'Tocca un insediamento nemico.', refuge: 'Tocca un tuo insediamento.' } as Record<string, string>)[this.mode]}</div>` : ''}
-      <div class="row"><span class="sub">Postura:</span>
-        <button class="${on(a.posture === 'aggressive')}" data-a="posture:aggressive">Aggressiva</button>
-        <button class="${on(a.posture === 'defensive')}" data-a="posture:defensive">Difensiva</button>
-        <button class="${on(a.posture === 'evade')}" data-a="posture:evade">Evita</button></div>
-      <div class="row"><span class="sub">Dividi:</span><input type="range" min="1" max="${maxSplit}" value="${this.splitValue}" data-slider="split" ${dis(lockAll || a.soldiers < 2)} /><b data-f="split"></b><button data-a="split" ${dis(lockAll || a.soldiers < 2)}>✂ Dividi</button></div>
-      ${atCapital && !a.general ? `<div class="row"><button class="primary" data-a="general" ${dis(lockAll)}>🎖 Nomina un generale (${costText(w.data.generals.cost)})</button></div>` : ''}
-      <div class="sub">Tocca la mappa per muovere · un nemico per attaccare · un insediamento nemico per assediare · un tuo insediamento per rifugiarti.</div>`;
+      ${!foundOk.ok && !lockAll ? `<div class="sub">Fonda: ${esc(foundOk.reason).toLowerCase()}</div>` : ''}
+      ${sieging ? `<div class="row"><span class="sub">Assedio:</span><button class="${on(this.siegeMode === 'blockade')}" data-a="siegeMode:blockade">Blocco</button><button class="${on(this.siegeMode === 'assault')}" data-a="siegeMode:assault">Assalto ×2</button></div>` : ''}
+      ${this.showMore ? `<div class="more">
+        <div class="row"><span class="sub">Dividi:</span><input type="range" min="1" max="${maxSplit}" value="${this.splitValue}" data-slider="split" ${dis(lockAll || a.soldiers < 2)} /><b data-f="split"></b><button data-a="split" ${dis(lockAll || a.soldiers < 2)}>✂ Dividi</button></div>
+        <div class="btns">
+          <button class="${on(this.mode === 'merge')}" data-a="mode:merge" ${dis(lockAll)}>⊕ Unisci a…</button>
+          <button class="${on(this.queue)}" data-a="queue">⋯ Coda ordini</button>
+          ${sieging ? '' : `<button class="${on(this.siegeMode === 'assault')}" data-a="siegeMode:${this.siegeMode === 'assault' ? 'blockade' : 'assault'}">🏰 Assedi: ${this.siegeMode === 'assault' ? 'assalto' : 'blocco'}</button>`}
+          ${atCapital && !a.general ? `<button class="primary" data-a="general" ${dis(lockAll)}>🎖 Generale (${costText(w.data.generals.cost)})</button>` : ''}
+        </div>
+        <div class="sub">Esperienza: <span data-f="exp"></span></div>
+      </div>` : (atCapital && !a.general ? `<div class="btns"><button class="primary" data-a="general" ${dis(lockAll)}>🎖 Nomina un generale (${costText(w.data.generals.cost)})</button></div>` : '')}
+      <div class="sub hint">${this.mode === 'merge' ? 'Tocca un tuo esercito da raggiungere.' : 'Trascina l\'esercito (o tocca la mappa) verso la meta: muovi, attacca, assedia o rifugiati.'}</div>`;
     return { html, sig, fields };
   }
 

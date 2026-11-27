@@ -7,6 +7,7 @@ import { effectiveForce } from './quality';
 import { settlementDefense } from './siege';
 import { armySpeed, nearestRefuge } from './armies';
 import { recruitCost, validateCommand } from '../commands/apply';
+import { recruitCap } from './economy';
 import type { Command } from '../commands/types';
 import type { Army, Nation, Settlement, World } from './types';
 
@@ -71,6 +72,8 @@ function upgrades(world: World, n: Nation) {
 
 function recruit(world: World, n: Nation, minRecruit: number, reserve: number) {
   if (n.levies.length) return;
+  // wait for a meaningful batch instead of raising many tiny armies
+  if (n.recruitPool < Math.max(minRecruit, recruitCap(world, n.id) * H(world).recruitBatchOfCap)) return;
   const cap = capitalOf(world, n.id);
   if (!cap || isBesieged(world, cap.id)) return;
   const unit = recruitCost(world, 1);
@@ -205,7 +208,7 @@ function nationDecide(world: World, n: Nation) {
   }
 
   // 4. group idle armies before attacking
-  const idle = ready.filter((a) => !busy(a) && a.status !== 'sieging' && a.soldiers > ai.foundArmySize * H(world).founderMaxMult);
+  const idle = ready.filter((a) => !busy(a) && a.status !== 'sieging');
   if (idle.length >= 2) {
     idle.sort((p, q) => q.soldiers - p.soldiers || p.id - q.id);
     const main = idle[0];

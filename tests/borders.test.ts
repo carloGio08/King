@@ -57,8 +57,9 @@ describe('borders', () => {
     const w = blankWorld({ width: 800, height: 480, data: (d) => { d.balance.influence.threshold = 0.5; } });
     town(w, 400, 240, 'village', 0, 100); refresh(w);
     const n = ownedCount(w, 0);
-    // radius 10 → only cells with distance < 5 qualify
-    expect(n).toBeGreaterThan(40);
-    expect(n).toBeLessThan(120);
+    // only cells with distance < radius / 2 qualify: about π (R/2)² cells
+    const r = w.data.balance.influence.radius.village / 2;
+    expect(n).toBeGreaterThan(Math.PI * r * r * 0.7);
+    expect(n).toBeLessThan(Math.PI * r * r * 1.3);
   });
 });
