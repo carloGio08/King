@@ -1,0 +1,10 @@
+{
+  "levels": { "high": 12, "medium": 8, "low": 4 },
+  "growthPerMinute": { "high": 0.15, "medium": 0.1, "low": 0.06 },
+  "biomes": {
+    "plain":  { "name": "Pianura", "gold": "medium", "food": "high",   "materials": "low",    "growth": "high",   "speedMult": 0 },
+    "forest": { "name": "Foresta", "gold": "low",    "food": "medium", "materials": "high",   "growth": "medium", "speedMult": 0 },
+    "hill":   { "name": "Collina", "gold": "medium", "food": "low",    "materials": "medium", "growth": "medium", "speedMult": 0 },
+    "steppe": { "name": "Steppa",  "gold": "low",    "food": "medium", "materials": "low",    "growth": "low",    "speedMult": 0 }
+  }
+}

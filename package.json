@@ -1,0 +1,27 @@
+{
+  "name": "king-rts",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/carloGio08/King.git"
+  },
+  "bugs": {
+    "url": "https://github.com/carloGio08/King/issues"
+  },
+  "homepage": "https://github.com/carloGio08/King#readme",
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.8",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9"
+  },
+  "private": true,
+  "type": "module"
+}

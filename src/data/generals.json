@@ -1,0 +1,19 @@
+{
+  "cost": { "gold": 150 },
+  "maxLevel": 5,
+  "levelXp": [0, 2, 5, 9, 14],
+  "xpPerVictory": 1,
+  "xpPerSiege": 1,
+  "bonusPerLevel": 0.05,
+  "routLossChance": 0.2,
+  "routCaptureShare": 0.5,
+  "traits": {
+    "strategist":   { "name": "Stratega",               "description": "Morale base +10%",                  "moraleMult": 1.1, "foodConsumption": 1,   "siegeMult": 1,   "speedMult": 1,   "moraleRecoveryMult": 1, "routLossMult": 1 },
+    "logistician":  { "name": "Logista",                "description": "Consumo di cibo −30%",              "moraleMult": 1,   "foodConsumption": 0.7, "siegeMult": 1,   "speedMult": 1,   "moraleRecoveryMult": 1, "routLossMult": 1 },
+    "engineer":     { "name": "Ingegnere",              "description": "Assedio +30%",                      "moraleMult": 1,   "foodConsumption": 1,   "siegeMult": 1.3, "speedMult": 1,   "moraleRecoveryMult": 1, "routLossMult": 1 },
+    "swift":        { "name": "Rapido",                 "description": "Velocità +20%",                     "moraleMult": 1,   "foodConsumption": 1,   "siegeMult": 1,   "speedMult": 1.2, "moraleRecoveryMult": 1, "routLossMult": 1 },
+    "charismatic":  { "name": "Carismatico",            "description": "Recupero del morale ×2",            "moraleMult": 1,   "foodConsumption": 1,   "siegeMult": 1,   "speedMult": 1,   "moraleRecoveryMult": 2, "routLossMult": 1 },
+    "retreatMaster":{ "name": "Maestro della ritirata", "description": "Rotta con metà delle perdite",      "moraleMult": 1,   "foodConsumption": 1,   "siegeMult": 1,   "speedMult": 1,   "moraleRecoveryMult": 1, "routLossMult": 0.5 }
+  },
+  "names": ["Aldo", "Bruno", "Corrado", "Dario", "Ettore", "Fausto", "Guido", "Ilario", "Lando", "Manfredi", "Nello", "Oddone", "Pietro", "Rinaldo", "Silvano", "Tancredi", "Ugo", "Vittore", "Arrigo", "Berengario", "Ottone", "Gualtiero", "Ruggero", "Ademaro"]
+}

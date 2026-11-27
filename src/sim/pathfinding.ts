@@ -1,0 +1,100 @@
+import { MinHeap } from './heap';
+import { cellOf, lineOfSight, nearestPassable, passableCell, SQRT2 } from './grid';
+import type { StaticMap, Vec } from './types';
+
+let gScore: Float64Array | null = null;
+let came: Int32Array | null = null;
+let stamp: Uint32Array | null = null;
+let closed: Uint32Array | null = null;
+let curStamp = 0;
+const heap = new MinHeap(4096);
+
+function ensure(n: number) {
+  if (!gScore || gScore.length !== n) {
+    gScore = new Float64Array(n); came = new Int32Array(n); stamp = new Uint32Array(n); closed = new Uint32Array(n); curStamp = 0;
+  }
+}
+
+const DIRS: [number, number, number][] = [
+  [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+  [1, 1, SQRT2], [1, -1, SQRT2], [-1, 1, SQRT2], [-1, -1, SQRT2],
+];
+
+/** A* over the navigation grid (8-connected, no corner cutting). Returns cell indices or null. */
+export function astarCells(map: StaticMap, sx: number, sy: number, gx: number, gy: number): number[] | null {
+  const { gw, gh } = map;
+  if (!passableCell(map, sx, sy) || !passableCell(map, gx, gy)) return null;
+  ensure(gw * gh);
+  curStamp++;
+  const g = gScore!, cf = came!, st = stamp!, cl = closed!;
+  const start = sy * gw + sx, goal = gy * gw + gx;
+  const h = (cx: number, cy: number) => {
+    const dx = Math.abs(cx - gx), dy = Math.abs(cy - gy);
+    return (dx + dy) + (SQRT2 - 2) * Math.min(dx, dy);
+  };
+  heap.clear();
+  st[start] = curStamp; g[start] = 0; cf[start] = -1;
+  heap.push(start, h(sx, sy));
+  while (heap.size > 0) {
+    const c = heap.pop();
+    if (cl[c] === curStamp) continue;
+    cl[c] = curStamp;
+    if (c === goal) break;
+    const cx = c % gw, cy = (c - cx) / gw;
+    for (const [dx, dy, cost] of DIRS) {
+      const nx = cx + dx, ny = cy + dy;
+      if (!passableCell(map, nx, ny)) continue;
+      if (dx !== 0 && dy !== 0 && (!passableCell(map, cx + dx, cy) || !passableCell(map, cx, cy + dy))) continue;
+      const n = ny * gw + nx;
+      if (cl[n] === curStamp) continue;
+      const ng = g[c] + cost;
+      if (st[n] !== curStamp || ng < g[n]) {
+        st[n] = curStamp; g[n] = ng; cf[n] = c;
+        heap.push(n, ng + h(nx, ny));
+      }
+    }
+  }
+  if (cl[goal] !== curStamp) return null;
+  const out: number[] = [];
+  for (let c = goal; c !== -1; c = cf[c]) out.push(c);
+  out.reverse();
+  return out;
+}
+
+/** Full world-space path with string-pulling smoothing. First point is the start. */
+export function findPath(map: StaticMap, from: Vec, to: Vec): Vec[] | null {
+  const start = passableCell(map, cellOf(map, from.x), cellOf(map, from.y)) ? from : nearestPassable(map, from.x, from.y);
+  const goal = passableCell(map, cellOf(map, to.x), cellOf(map, to.y)) ? to : nearestPassable(map, to.x, to.y);
+  const cells = astarCells(map, cellOf(map, start.x), cellOf(map, start.y), cellOf(map, goal.x), cellOf(map, goal.y));
+  if (!cells) return null;
+  const cs = map.cellSize;
+  const pts: Vec[] = [{ x: start.x, y: start.y }];
+  for (let i = 1; i < cells.length - 1; i++) {
+    const c = cells[i], cx = c % map.gw, cy = (c - cx) / map.gw;
+    pts.push({ x: (cx + 0.5) * cs, y: (cy + 0.5) * cs });
+  }
+  pts.push({ x: goal.x, y: goal.y });
+  return smoothPath(map, pts);
+}
+
+export function smoothPath(map: StaticMap, pts: Vec[]): Vec[] {
+  if (pts.length <= 2) return pts;
+  const out: Vec[] = [pts[0]];
+  let i = 0;
+  while (i < pts.length - 1) {
+    let j = pts.length - 1;
+    while (j > i + 1 && !lineOfSight(map, pts[i].x, pts[i].y, pts[j].x, pts[j].y)) j--;
+    out.push(pts[j]);
+    i = j;
+  }
+  return out;
+}
+
+export function pathLength(path: Vec[], fromIndex = 0, pos?: Vec): number {
+  let len = 0;
+  let prev = pos ?? path[fromIndex];
+  for (let i = pos ? fromIndex : fromIndex + 1; i < path.length; i++) {
+    len += Math.hypot(path[i].x - prev.x, path[i].y - prev.y); prev = path[i];
+  }
+  return len;
+}

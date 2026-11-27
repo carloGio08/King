@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { blankWorld, town, refresh, army, runSeconds, runUntil } from './helpers';
+void runUntil;
+import { issue } from '../src/sim/world';
+import { settlementProduction } from '../src/sim/economy';
+import type { SettlementType } from '../src/sim/data';
+
+/** Quality exactly 1: morale 50, full food, no experience, no general. */
+function siegeTime(type: SettlementType, garrison: number, mode: 'blockade' | 'assault' = 'blockade', soldiers = 1000): number {
+  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; } });
+  town(w, 100, 400, 'city', 0, 500);
+  const target = town(w, 1000, 400, type, 1, 100);
+  refresh(w);
+  if (garrison) { const g = army(w, 1, 1000, 400, garrison, 50); g.status = 'garrison'; g.garrisonOf = target.id; }
+  const A = army(w, 0, 960, 400, soldiers, 50);
+  issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: target.id, mode });
+  runSeconds(w, 0.2);
+  expect(A.status).toBe('sieging');
+  return runUntil(w, () => !!target.pendingOutcome || target.owner !== 1, 3000);
+}
+
+describe('siege reference durations (1000 soldiers, quality 1)', () => {
+  const ref: [SettlementType, number][] = [['village', 120], ['city', 300], ['castle', 720]];
+  for (const [type, secs] of ref) {
+    it(`${type}: empty ≈ ${secs} s, with 500 garrison ≈ double`, () => {
+      const empty = siegeTime(type, 0);
+      expect(empty).toBeGreaterThan(secs * 0.9); expect(empty).toBeLessThan(secs * 1.1);
+      // a castle held by 500 has D = 24: the 50 × D threshold needs ≥ 1200 effective force,
+      // so the doubling rule is checked with a besieger above the threshold (ratio is force-independent)
+      const n = type === 'castle' ? 1250 : 1000;
+      const held = siegeTime(type, 500, 'blockade', n) / siegeTime(type, 0, 'blockade', n);
+      expect(held).toBeGreaterThan(1.8); expect(held).toBeLessThan(2.2);
+    });
+  }
+  it('assault doubles the bar speed but costs soldiers', () => {
+    const t = siegeTime('village', 0, 'assault');
+    expect(t).toBeGreaterThan(54); expect(t).toBeLessThan(66);
+  });
+  it('a too-weak besieger cannot progress (force < 50 × D) and the bar falls', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const target = town(w, 1000, 400, 'castle', 1, 100); refresh(w);
+    const g = army(w, 1, 1000, 400, 1500, 80); g.status = 'garrison'; g.garrisonOf = target.id;
+    const A = army(w, 0, 960, 400, 300, 50);
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: target.id, mode: 'blockade' });
+    runSeconds(w, 30);
+    expect(w.state.sieges[0].progress).toBe(0);
+    expect(w.state.sieges[0].rate).toBeLessThan(0);
+  });
+  it('starvation: food store empties, garrison morale and defence fall', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const target = town(w, 1000, 400, 'castle', 1, 100); refresh(w);
+    const g = army(w, 1, 1000, 400, 3000, 90); g.status = 'garrison'; g.garrisonOf = target.id;
+    const A = army(w, 0, 960, 400, 400, 50);
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: target.id, mode: 'blockade' });
+    runUntil(w, () => target.foodStore <= 0, 1000);
+    const m = g.morale;
+    runSeconds(w, 60);
+    expect(target.foodStore).toBe(0);
+    expect(target.starveDefense).toBeLessThan(1);
+    expect(g.morale).toBeLessThan(m - 5);
+  });
+});
+
+function captureVillage() {
+  const w = blankWorld({ width: 1600, height: 800 });
+  town(w, 100, 400, 'city', 0, 500);
+  const home = town(w, 1500, 400, 'city', 1, 600);
+  const target = town(w, 1000, 400, 'village', 1, 180);
+  refresh(w);
+  w.state.nations[1].capitalId = home.id;
+  const g = army(w, 1, 1000, 400, 100, 60); g.status = 'garrison'; g.garrisonOf = target.id;
+  const A = army(w, 0, 960, 400, 2000, 90);
+  issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: target.id, mode: 'blockade' });
+  runUntil(w, () => !!target.pendingOutcome, 600);
+  return { w, target, A, g };
+}
+
+describe('siege outcome', () => {
+  it('garrison survivors rout, then assimilation transfers the settlement at 30% output', () => {
+    const { w, target, A, g } = captureVillage();
+    expect(target.pendingOutcome).not.toBeNull();
+    expect(g.status).toBe('routing');
+    expect(A.sieges).toBe(1);
+    const gold0 = w.state.nations[0].res.gold;
+    issue(w, { type: 'chooseOutcome', nation: 0, settlementId: target.id, outcome: 'assimilate' });
+    runSeconds(w, 0.2);
+    expect(target.owner).toBe(0);
+    expect(target.type).toBe('village');
+    expect(target.assimilation).not.toBeNull();
+    const dur = (target.assimilation!.end - target.assimilation!.start) / 10;
+    expect(dur).toBeCloseTo(300, 0);
+    const full = settlementProduction(w, { ...target, assimilation: null }, 'food');
+    expect(settlementProduction(w, target, 'food') / full).toBeCloseTo(0.3, 1);
+    expect(w.state.nations[0].res.gold).toBeGreaterThan(gold0);
+    runSeconds(w, 150);
+    expect(settlementProduction(w, target, 'food') / full).toBeCloseTo(0.65, 1);
+    const cell = Math.floor(target.y / 8) * w.map.gw + Math.floor(target.x / 8);
+    expect(w.cache.owner[cell]).toBe(0);
+  });
+  it('destroying gives ~2.5× loot and leaves a burning ruin without owner or influence; refoundable after 3 min', () => {
+    const a = captureVillage(), b = captureVillage();
+    const g0a = a.w.state.nations[0].res.gold, g0b = b.w.state.nations[0].res.gold;
+    issue(a.w, { type: 'chooseOutcome', nation: 0, settlementId: a.target.id, outcome: 'assimilate' });
+    issue(b.w, { type: 'chooseOutcome', nation: 0, settlementId: b.target.id, outcome: 'destroy' });
+    runSeconds(a.w, 0.1); runSeconds(b.w, 0.1);
+    const la = a.w.state.nations[0].res.gold - g0a, lb = b.w.state.nations[0].res.gold - g0b;
+    expect(lb / la).toBeGreaterThan(2.3); expect(lb / la).toBeLessThan(2.7);
+    const t = b.target;
+    expect(t.type).toBe('ruin'); expect(t.owner).toBeNull(); expect(t.burningUntil).not.toBeNull();
+    const cell = Math.floor(t.y / 8) * b.w.map.gw + Math.floor(t.x / 8);
+    expect(b.w.cache.owner[cell]).not.toBe(0);
+    expect(settlementProduction(b.w, t, 'gold')).toBe(0);
+    issue(b.w, { type: 'found', nation: 0, armyId: b.A.id, x: t.x, y: t.y });
+    runSeconds(b.w, 25);
+    expect(t.type).toBe('ruin');
+    runSeconds(b.w, 180);
+    issue(b.w, { type: 'found', nation: 0, armyId: b.A.id, x: t.x, y: t.y });
+    runSeconds(b.w, 25);
+    expect(t.type).toBe('camp'); expect(t.owner).toBe(0);
+  });
+  it('without a choice within 30 s the settlement is assimilated', () => {
+    const { w, target } = captureVillage();
+    runSeconds(w, 31);
+    expect(target.owner).toBe(0);
+    expect(target.pendingOutcome).toBeNull();
+  });
+  it('camps are always destroyed, without loot', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const camp = town(w, 1000, 400, 'camp', 1, 0); refresh(w);
+    const A = army(w, 0, 960, 400, 500, 80);
+    const gold = w.state.nations[0].res.gold;
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: camp.id, mode: 'blockade' });
+    runUntil(w, () => !w.state.settlements.includes(camp), 300);
+    expect(w.state.settlements.includes(camp)).toBe(false);
+    expect(w.state.nations[0].res.gold).toBeLessThanOrEqual(gold);
+    expect(A.sieges).toBe(1);
+  });
+  it('capital loss: after 60 s the largest city becomes capital and levy is halved for 3 min', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    town(w, 100, 400, 'city', 0, 500);
+    const cap = town(w, 1000, 400, 'city', 1, 600);
+    const big = town(w, 1500, 200, 'city', 1, 900);
+    town(w, 1500, 650, 'city', 1, 300);
+    refresh(w);
+    w.state.nations[1].capitalId = cap.id;
+    const A = army(w, 0, 960, 400, 3000, 90);
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: cap.id, mode: 'assault' });
+    runUntil(w, () => !!cap.pendingOutcome, 900);
+    issue(w, { type: 'chooseOutcome', nation: 0, settlementId: cap.id, outcome: 'destroy' });
+    runSeconds(w, 1);
+    expect(w.state.nations[1].capitalId).toBeNull();
+    runSeconds(w, 60);
+    expect(w.state.nations[1].capitalId).toBe(big.id);
+    expect(w.state.nations[1].levyPenaltyUntil).toBeGreaterThan(w.state.tick + 170 * 10);
+  });
+});

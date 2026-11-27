@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { blankWorld, town, refresh, army, runSeconds } from './helpers';
+import { issue } from '../src/sim/world';
+import { mergeInto, splitArmy } from '../src/sim/armies';
+
+describe('merge and split', () => {
+  it('split then merge conserves soldiers and supplies', () => {
+    const w = blankWorld();
+    town(w, 100, 100, 'city', 0, 500); refresh(w);
+    const a = army(w, 0, 300, 300, 1000, 70);
+    a.victories = 3;
+    const supplies = a.supplies;
+    const b = splitArmy(w, a, 350)!;
+    expect(a.soldiers + b.soldiers).toBe(1000);
+    expect(b.morale).toBe(70);
+    expect(b.general).toBeNull();
+    expect(a.supplies + b.supplies).toBeCloseTo(supplies, 6);
+    expect(b.supplies / b.soldiers).toBeCloseTo(a.supplies / a.soldiers, 6);
+    expect(b.victories).toBe(3);
+    b.morale = 40;
+    mergeInto(w, a, b);
+    expect(a.soldiers).toBe(1000);
+    expect(a.morale).toBeCloseTo((650 * 70 + 350 * 40) / 1000, 6);
+    expect(a.supplies).toBeCloseTo(supplies, 6);
+    expect(w.state.armies.length).toBe(1);
+  });
+  it('merge order via commands: armies meet and fuse, best general stays', () => {
+    const w = blankWorld();
+    const a = army(w, 0, 200, 200, 600), b = army(w, 0, 260, 200, 400);
+    a.general = { id: 900, name: 'X', trait: 'swift', level: 1, xp: 0 };
+    b.general = { id: 901, name: 'Y', trait: 'strategist', level: 3, xp: 6 };
+    issue(w, { type: 'merge', nation: 0, armyId: a.id, targetId: b.id });
+    runSeconds(w, 10);
+    expect(w.state.armies.length).toBe(1);
+    expect(w.state.armies[0].soldiers).toBe(1000);
+    expect(w.state.armies[0].general!.name).toBe('Y');
+  });
+  it('split command conserves soldiers', () => {
+    const w = blankWorld();
+    const a = army(w, 0, 200, 200, 777);
+    issue(w, { type: 'split', nation: 0, armyId: a.id, soldiers: 300 });
+    runSeconds(w, 0.2);
+    expect(w.state.armies.reduce((s, x) => s + x.soldiers, 0)).toBe(777);
+    expect(w.state.armies.length).toBe(2);
+  });
+});
+
+describe('movement and orders', () => {
+  it('moves at the configured speed and follows queued waypoints', () => {
+    const w = blankWorld({ width: 1200, height: 480 });
+    const a = army(w, 0, 100, 100, 100);
+    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 190, y: 100 });
+    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 190, y: 190, queue: true });
+    runSeconds(w, 5);
+    expect(a.x).toBeCloseTo(145, 0);
+    runSeconds(w, 5.2);
+    expect(a.x).toBeCloseTo(190, 0);
+    runSeconds(w, 10.2);
+    expect(a.y).toBeCloseTo(190, 0);
+    expect(a.status).toBe('idle');
+  });
+  it('supplies drain outside own territory and refill inside it', () => {
+    const w = blankWorld({ width: 1600, height: 480 });
+    town(w, 100, 240, 'city', 0, 800); refresh(w);
+    const a = army(w, 0, 1400, 240, 100);
+    const full = a.supplies;
+    runSeconds(w, 60);
+    expect(a.supplies).toBeCloseTo(full - 100 * 60, -1);
+    a.x = 120; a.y = 240;
+    runSeconds(w, 20);
+    expect(a.supplies).toBeCloseTo(full, 0);
+  });
+  it('starving armies lose morale and desert', () => {
+    const w = blankWorld({ width: 1600, height: 480 });
+    const a = army(w, 0, 1400, 240, 1000, 80);
+    a.supplies = 0;
+    runSeconds(w, 30);
+    expect(a.morale).toBeLessThan(80);
+    expect(a.soldiers).toBeLessThan(1000);
+  });
+  it('evading army withdraws from a stronger enemy; aggressive one intercepts', () => {
+    const w = blankWorld({ width: 1600, height: 480 });
+    town(w, 100, 240, 'village', 0, 100); town(w, 1500, 240, 'village', 1, 100); refresh(w);
+    const weak = army(w, 0, 800, 240, 100); weak.posture = 'evade';
+    const strong = army(w, 1, 900, 240, 1000); strong.posture = 'defensive';
+    runSeconds(w, 2);
+    expect(weak.orders[0]?.kind).toBe('retreat');
+    const hunter = army(w, 1, 900, 300, 500); hunter.posture = 'aggressive';
+    const prey = army(w, 0, 950, 300, 50); prey.posture = 'defensive';
+    runSeconds(w, 3);
+    expect(w.state.battles.some((b) => b.a === hunter.id || b.b === hunter.id) || hunter.orders[0]?.kind === 'attack').toBe(true);
+  });
+});
