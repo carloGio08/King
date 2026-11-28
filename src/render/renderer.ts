@@ -106,6 +106,22 @@ export class Renderer {
       const g = c.createRadialGradient(m.x, m.y, 0, m.x, m.y, r);
       g.addColorStop(0, 'rgba(95,62,38,0.30)'); g.addColorStop(0.6, 'rgba(95,62,38,0.14)'); g.addColorStop(1, 'rgba(95,62,38,0)');
       c.fillStyle = g; c.beginPath(); c.arc(m.x, m.y, r, 0, Math.PI * 2); c.fill();
+      // blood: irregular dark-red stains, more and wider the more men fell
+      const br = new Rng(hashSeed(w.state.seed ^ 0xb100d, m.id));
+      const stains = 3 + Math.min(12, Math.floor(m.losses / 90));
+      for (let k = 0; k < stains; k++) {
+        const ang = br.range(0, Math.PI * 2), rr = br.range(0, r * 0.75);
+        const sx = m.x + Math.cos(ang) * rr, sy = m.y + Math.sin(ang) * rr;
+        const size = br.range(3, 5 + Math.sqrt(m.losses) * 0.22);
+        for (let b = 0; b < 4; b++) {
+          const bx = sx + br.range(-size * 0.6, size * 0.6), by = sy + br.range(-size * 0.4, size * 0.4), bs = size * br.range(0.45, 0.9);
+          const bg = c.createRadialGradient(bx, by, 0, bx, by, bs);
+          bg.addColorStop(0, 'rgba(120,18,14,0.55)'); bg.addColorStop(0.7, 'rgba(120,18,14,0.32)'); bg.addColorStop(1, 'rgba(120,18,14,0)');
+          c.fillStyle = bg; c.beginPath(); c.ellipse(bx, by, bs, bs * br.range(0.55, 0.95), br.range(0, Math.PI), 0, Math.PI * 2); c.fill();
+        }
+        c.fillStyle = 'rgba(105,16,12,0.6)';
+        for (let d = 0; d < 3; d++) { c.beginPath(); c.arc(sx + br.range(-size * 1.6, size * 1.6), sy + br.range(-size * 1.2, size * 1.2), br.range(0.6, 1.6), 0, Math.PI * 2); c.fill(); }
+      }
       c.strokeStyle = 'rgba(58,42,28,0.75)'; c.lineWidth = Math.max(1, 1 / pxPerUnit);
       const s2 = 7;
       c.beginPath(); c.moveTo(m.x - s2, m.y + s2); c.lineTo(m.x + s2, m.y - s2); c.moveTo(m.x + s2, m.y + s2); c.lineTo(m.x - s2, m.y - s2);

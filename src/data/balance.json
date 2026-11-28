@@ -284,9 +284,14 @@
     "lootStoreMin": 0.5,
     "ruinBurnSeconds": 180,
     "blockadeLossPerRound": 0.0015,
-    "defenderLossFactor": 2,
-    "defenderLossMultMax": 4,
-    "lossDefenseRef": 5
+    "defenderLossFactor": 3,
+    "defenderLossMultMax": 6,
+    "lossDefenseRef": 5,
+    "defenderLossMin": 0.3,
+    "garrisonLossPerRound": 0.001,
+    "garrisonLossFactor": 1,
+    "garrisonLossMax": 4,
+    "assaultGarrisonMult": 3
   },
   "victory": {
     "populationShare": 0.6,

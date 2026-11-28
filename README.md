@@ -16,7 +16,7 @@ Parametro di debug: `?debugSpeed=4` accelera il tempo (equivale a `balance.time.
 ## Test
 
 ```bash
-npm test           # Vitest, 60 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
+npm test           # Vitest, 61 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
 npm run typecheck
 ```
 
@@ -108,6 +108,8 @@ Tutte modificabili nei file in `src/data/`.
 43. IA: preferisce bersagli vicini al proprio confine, penalizza le marce in terra altrui, scarta gli assedi con perdite previste oltre il 45%, manda eserciti a rompere gli assedi delle proprie città (`ai.heuristics`).
 44. Ogni battaglia lascia un segno sulla mappa (terra calpestata, spade incrociate, croci per le battaglie grandi), salvato con la partita (ultimi 160). Attorno agli insediamenti ci sono campi coltivati e strade tratteggiate collegano le città vicine della stessa nazione; simboli e scritte si ridimensionano con lo zoom come il resto della mappa; rosa dei venti e scala disegnate sulla pergamena.
 45. Prestazioni: percorso diretto senza A* quando la meta è vicina e in vista, ricalcolo dei percorsi verso bersagli in movimento al massimo ogni 1,5 s, euristica A* pesata 1,2; tick normale ~1,4 ms, tick con ricalcolo dei confini ~50 ms.
+46. Perdite d'assedio secondo la sproporzione: per round gli assedianti perdono base × √(difesa/5) × (0,3 + 3 × forza guarnigione / forza assediante), max ×6 — un attacco schiacciante contro pochi difensori perde pochissimo, uno debole contro una guarnigione forte si dissangua. Anche la guarnigione perde uomini: 0,1% × (forza assediante / forza guarnigione), max ×4, ×3 in assalto.
+47. I campi di battaglia restano segnati col sangue: macchie rosso scuro irregolari e schizzi, più numerose e larghe quanti più soldati sono caduti.
 35. Fluidità: pulsante ⚑ «prossimo esercito» (prima quelli fermi), voli di camera morbidi (corona, notifiche, prossimo esercito), indicatore «Dominio» con la quota di popolazione verso il 60% e le capitali rivali conquistate, nomi dei regni sulla mappa quando si allontana lo zoom.
 
 ## Guida al bilanciamento

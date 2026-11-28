@@ -7,7 +7,7 @@ import type { SettlementType } from '../src/sim/data';
 
 /** Quality exactly 1: morale 50, full food, no experience, no general. */
 function siegeTime(type: SettlementType, garrison: number, mode: 'blockade' | 'assault' = 'blockade', soldiers = 1000): number {
-  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; d.balance.siege.blockadeLossPerRound = 0; d.balance.siege.assaultLossPerRound = 0; d.balance.army.foreignTerritoryMoralePerSecond = 0; } });
+  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; d.balance.siege.blockadeLossPerRound = 0; d.balance.siege.assaultLossPerRound = 0; d.balance.siege.garrisonLossPerRound = 0; d.balance.army.foreignTerritoryMoralePerSecond = 0; } });
   town(w, 100, 400, 'city', 0, 500);
   const target = town(w, 1000, 400, type, 1, 100);
   refresh(w);
@@ -206,5 +206,24 @@ describe('harder sieges', () => {
     issue(w, { type: 'attack', nation: 1, armyId: relief.id, targetId: A.id });
     runUntil(w, () => w.state.battles.length > 0, 30);
     expect(w.state.battles.length).toBe(1);
+  });
+});
+
+describe('siege losses follow the balance of forces', () => {
+  const run = (besiegers: number, garrison: number) => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const t = town(w, 1000, 400, 'castle', 1, 300); refresh(w);
+    const g = army(w, 1, 1000, 400, garrison, 70); g.status = 'garrison'; g.garrisonOf = t.id;
+    const A = army(w, 0, 960, 400, besiegers, 80);
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: t.id, mode: 'blockade' });
+    runUntil(w, () => A.status === 'sieging', 20);
+    const a0 = A.soldiers, g0 = g.soldiers;
+    runSeconds(w, 10);
+    return { att: (a0 - A.soldiers) / a0, def: (g0 - g.soldiers) / g0 };
+  };
+  it('a weak besieger bleeds much more than an overwhelming one; an outnumbered garrison bleeds more', () => {
+    const even = run(1500, 1500), crushing = run(4500, 300);
+    expect(even.att).toBeGreaterThan(crushing.att * 3);
+    expect(crushing.def).toBeGreaterThan(even.def * 2);
   });
 });

@@ -68,8 +68,19 @@ export function siegeLossPerRound(world: World, s: Settlement, siege: Siege, for
   const c = world.data.balance.siege;
   const { garrisonForce } = settlementDefense(world, s);
   const base = siege.mode === 'assault' ? c.assaultLossPerRound : c.blockadeLossPerRound;
-  const mult = 1 + Math.min(c.defenderLossMultMax, c.defenderLossFactor * (garrisonForce / Math.max(force, 1)));
+  // the more the defenders are worth compared with the besiegers, the more the besiegers bleed
+  const ratio = garrisonForce / Math.max(force, 1);
+  const mult = Math.min(c.defenderLossMultMax, c.defenderLossMin + c.defenderLossFactor * ratio);
   return base * mult * Math.sqrt(world.data.settlementTypes[s.type].defenseBase / c.lossDefenseRef);
+}
+
+/** Fraction of the garrison lost per siege round: grows with how badly the defenders are outnumbered. */
+export function garrisonLossPerRound(world: World, s: Settlement, siege: Siege, force: number): number {
+  const c = world.data.balance.siege;
+  const { garrisonForce } = settlementDefense(world, s);
+  if (garrisonForce <= 0) return 0;
+  const ratio = force / garrisonForce;
+  return c.garrisonLossPerRound * Math.min(c.garrisonLossMax, c.garrisonLossFactor * ratio) * (siege.mode === 'assault' ? c.assaultGarrisonMult : 1);
 }
 
 export function lootFor(world: World, s: Settlement, destroy: boolean): Cost {
@@ -191,7 +202,9 @@ export function tickSieges(world: World) {
     if (t >= siege.nextRound) {
       siege.nextRound = t + ticks(world, c.roundSeconds);
       const frac = siegeLossPerRound(world, s, siege, force);
+      const gfrac = garrisonLossPerRound(world, s, siege, force);
       for (const a of active) a.soldiers -= a.soldiers * frac;
+      for (const g of garrisonArmies(world, s.id)) { g.soldiers -= g.soldiers * gfrac; if (g.soldiers < 1) removeArmy(world, g); }
     }
     // a starving garrison breaks out
     for (const g of garrisonArmies(world, s.id)) {
