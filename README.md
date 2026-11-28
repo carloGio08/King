@@ -16,7 +16,7 @@ Parametro di debug: `?debugSpeed=4` accelera il tempo (equivale a `balance.time.
 ## Test
 
 ```bash
-npm test           # Vitest, 56 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
+npm test           # Vitest, 59 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
 npm run typecheck
 ```
 
@@ -28,7 +28,7 @@ npm run typecheck
 | Unire e dividere conservano i soldati | `tests/armies.test.ts` |
 | La rotta porta al rifugio giusto (≥ 25 celle, blocco 30 s, +50% velocità) | `tests/combat.test.ts` |
 | Battaglia 2:1: vittoria in 10–40 s (richiesta successiva; in origine 30–90 s), perdite < 20%, il perdente rompe la linea senza essere annientato | `tests/combat.test.ts` |
-| Durate di assedio (villaggio ~10 s, città ~25 s, castello ~60 s con 1000 soldati; guarnigione di 500 ≈ ×2) | `tests/siege.test.ts` |
+| Durate di assedio (villaggio ~13 s, città ~33 s, castello ~80 s con 1000 soldati; guarnigione di 500 ≈ ×3), perdite degli assedianti | `tests/siege.test.ts` |
 | Assimilare e distruggere producono lo stato corretto | `tests/siege.test.ts` |
 | Stesso seed + stessi comandi = stesso risultato (anche dopo salvataggio/ripresa e replay del log) | `tests/determinism.test.ts` |
 | Partita completa contro 3 IA fino a vittoria o sconfitta, senza errori | `tests/fullgame.test.ts` |
@@ -99,6 +99,10 @@ Tutte modificabili nei file in `src/data/`.
 33. Percorsi: l'A* penalizza le celle entro 6 celle da qualsiasi insediamento che non sia la partenza o la meta (`army.avoidSettlementCells`, `avoidPenaltyPerCell`), e il raddrizzamento del percorso non taglia attraverso quelle zone: gli eserciti girano attorno alle città invece di attraversarle.
 34. Laghi: 8 laghi organici (forma ellittica deformata dal rumore, contorni smussati), invalicabili per eserciti e influenza, lontani dai valichi; alcuni fiumi nascono dalle loro rive.
 36. Collegamenti del regno: due insediamenti della stessa nazione entro (raggio A + raggio B + 50 celle) sono uniti da una fascia di terra che si assottiglia dall'uno all'altro (70% dei raggi), e tre insediamenti collegati fra loro riempiono il triangolo in mezzo; i bordi ondulano col rumore. Un collegamento salta se la linea fra i due attraversa terra altrui o è bloccata per più del 25% da montagne o laghi (`influence.linkGapCells`, `linkWidth`, `linkMaxBlocked`, `linkWobble`).
+37. Scontri: due eserciti nemici che arrivano a contatto combattono **sempre**, qualunque sia la postura o la meta (attacca chi andava verso l'altro, poi l'aggressivo, poi chi era in marcia). La postura «Evita» resta utile perché si ritira prima del contatto.
+38. Leva: si recluta nella capitale **e in ogni città o castello** (`army.recruitTypes`); ogni insediamento ha la sua coda di leva e l'esercito compare lì. Un insediamento assediato non recluta; se cade, la leva in corso è persa.
+39. Assedi più duri: `k = 0,015` (vuoti: villaggio ~13 s, città ~33 s, castello ~80 s con 1000 soldati); la guarnigione pesa il doppio (`garrisonForceDivisor = 250`, 500 difensori ≈ tempo ×3). Ogni round gli assedianti perdono `blockadeLossPerRound` (0,15%) o `assaultLossPerRound` (0,6%) × (1 + 2 × forza guarnigione / forza assediante, max ×5) × √(difesa del tipo / 5).
+40. Quando un insediamento cade, **tutti i soldati della guarnigione muoiono**. In un insediamento assediato **non si entra** (rifugio, rotta e unione sono rifiutati): l'unico aiuto è attaccare gli assedianti — trascinando un esercito sulla propria città assediata parte l'attacco all'assediante più vicino. Le sortite dalla guarnigione restano possibili.
 35. Fluidità: pulsante ⚑ «prossimo esercito» (prima quelli fermi), voli di camera morbidi (corona, notifiche, prossimo esercito), indicatore «Dominio» con la quota di popolazione verso il 60% e le capitali rivali conquistate, nomi dei regni sulla mappa quando si allontana lo zoom.
 
 ## Guida al bilanciamento

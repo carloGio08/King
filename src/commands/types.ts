@@ -14,7 +14,7 @@ export type Command =
   | { type: 'siegeMode'; nation: number; armyId: number; mode: SiegeMode }
   | { type: 'retreat'; nation: number; armyId: number }
   | { type: 'posture'; nation: number; armyId: number; posture: Posture }
-  | { type: 'recruit'; nation: number; soldiers: number }
+  | { type: 'recruit'; nation: number; soldiers: number; settlementId?: number }
   | { type: 'recruitGeneral'; nation: number; armyId: number; trait: string }
   | { type: 'chooseOutcome'; nation: number; settlementId: number; outcome: 'assimilate' | 'destroy' }
   | { type: 'government'; nation: number; governmentId: string };

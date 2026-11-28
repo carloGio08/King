@@ -10,7 +10,7 @@ const STEPS: Step[] = [
     done: (w, p, b) => w.state.settlements.filter((s) => s.owner === p && s.type === 'camp').length > b.camps || w.state.settlements.some((s) => s.owner === p && s.upgrade) },
   { title: 'Potenziare', text: 'Tocca l\'accampamento e premi «Potenzia → Villaggio». Solo i villaggi, le città e i castelli spostano il confine.',
     done: (w, p) => w.state.settlements.some((s) => s.owner === p && s.upgrade !== null) },
-  { title: 'Reclutare', text: 'Tocca la capitale (la città con la corona), scegli quanti soldati con il cursore e premi «Recluta». Reclutare toglie popolazione alla produzione.',
+  { title: 'Reclutare', text: 'Tocca la capitale o un\'altra tua città (o castello), scegli quanti soldati con il cursore e premi «Recluta». Reclutare toglie popolazione alla produzione.',
     done: (w, p, b) => w.state.nations[p].levies.length > 0 || w.state.armies.filter((a) => a.nation === p).length > b.armies },
   { title: 'Assediare', text: 'Trascina un esercito su un insediamento nemico: inizia l\'assedio. L\'anello mostra l\'avanzamento. Battaglie e assedi si vincono col morale.',
     done: (w, p) => w.state.sieges.some((s) => s.nation === p) },

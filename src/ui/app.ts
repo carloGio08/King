@@ -1,7 +1,7 @@
 import type { Army, Settlement, SiegeMode, Vec, World } from '../sim/types';
 import type { Command } from '../commands/types';
 import { issue, toSave } from '../sim/world';
-import { validateCommand, recruitCost } from '../commands/apply';
+import { validateCommand, recruitCost, canRecruitAt } from '../commands/apply';
 import { Renderer } from '../render/renderer';
 import { Minimap } from '../render/minimap';
 import { GameLoop } from '../platform/loop';
@@ -159,7 +159,15 @@ export class App {
       return { cmd: { type: 'attack', nation: me, armyId: sel.id, targetId: hitA.id, queue }, label: '⚔ Attacca', point: hitA };
     }
     if (hitS) {
-      if (hitS.owner === me) return { cmd: { type: 'refuge', nation: me, armyId: sel.id, settlementId: hitS.id, queue }, label: '🏠 Rifugio', point: hitS };
+      if (hitS.owner === me) {
+        const sg = siegeOf(this.world, hitS.id);
+        if (sg && isBesieged(this.world, hitS.id)) {
+          const target = sg.armyIds.map((id) => getArmy(this.world, id)).filter((x): x is Army => !!x).sort((p, q) => distance(p, sel) - distance(q, sel))[0];
+          if (target) return { cmd: { type: 'attack', nation: me, armyId: sel.id, targetId: target.id, queue }, label: '⚔ Rompi l\'assedio', point: target };
+          return { cmd: null, label: 'Assediata: non si entra', point: hitS };
+        }
+        return { cmd: { type: 'refuge', nation: me, armyId: sel.id, settlementId: hitS.id, queue }, label: '🏠 Rifugio', point: hitS };
+      }
       if (hitS.owner !== null) return { cmd: { type: 'siege', nation: me, armyId: sel.id, settlementId: hitS.id, mode: this.siegeMode, queue }, label: this.siegeMode === 'assault' ? '🏰 Assalto' : '🏰 Assedia', point: hitS };
       if (hitS.type === 'ruin') return { cmd: { type: 'found', nation: me, armyId: sel.id, x: hitS.x, y: hitS.y, queue }, label: '⛺ Rifonda', point: hitS };
     }
@@ -239,7 +247,7 @@ export class App {
       case 'general': this.openGeneralModal(); return;
       case 'hire': if (army) this.send({ type: 'recruitGeneral', nation: me, armyId: army.id, trait: v }); this.closeModal(); break;
       case 'upgrade': if (st) this.send({ type: 'upgrade', nation: me, settlementId: st.id, to: v as Settlement['type'] }); break;
-      case 'recruit': if (this.recruitValue > 0) this.send({ type: 'recruit', nation: me, soldiers: this.recruitValue }); this.recruitValue = 0; break;
+      case 'recruit': if (this.recruitValue > 0 && st) this.send({ type: 'recruit', nation: me, soldiers: this.recruitValue, settlementId: st.id }); this.recruitValue = 0; break;
       case 'gov': this.openGovModal(); return;
       case 'setGov': this.send({ type: 'government', nation: me, governmentId: v }); this.closeModal(); break;
       case 'selArmy': this.select({ kind: 'army', id: Number(v) }); return;
@@ -479,12 +487,13 @@ export class App {
     };
     const nation = w.state.nations[me];
     const levyMax = Math.min(Math.floor(nation.recruitPool), w.data.balance.army.maxSoldiers);
-    if (capital && own) {
+    const recruitsHere = own && canRecruitAt(w, s);
+    if (recruitsHere) {
       if (this.recruitValue > levyMax) this.recruitValue = levyMax;
       if (this.recruitValue <= 0) this.recruitValue = Math.min(levyMax, 100);
       const c = recruitCost(w, this.recruitValue);
       fields.recruitCost = `${costText(c)} · ${mmss(seconds(w, levyDurationTicks(w, nation, this.recruitValue)))}`;
-      fields.levies = nation.levies.map((l) => `⚑ ${fmt(l.soldiers)} soldati — ${mmss(seconds(w, l.endsAt - w.state.tick))}`).join('<br>') || '';
+      fields.levies = nation.levies.filter((l) => l.settlementId === s.id).map((l) => `⚑ ${fmt(l.soldiers)} soldati — ${mmss(seconds(w, l.endsAt - w.state.tick))}`).join('<br>') || '';
     }
     const upgrades = (Object.entries(w.data.balance.settlement.upgrades) as [string, { from: string; seconds: number; cost: { gold: number; food: number; materials: number } }][]).filter(([, u]) => u.from === s.type);
     const sig = ['set', s.id, own, s.type, !!s.upgrade, capital, gar.map((g) => g.id).join(','), levyMax > 0, !!sg, s.owner, nation.res.gold >= 1].join('|');
@@ -514,13 +523,15 @@ export class App {
         }).join('')}</div>${upgrades.length > 1 ? '<div class="sub">La scelta tra città e castello è definitiva.</div>' : ''}`;
       }
       if (gar.length) html += `<div class="row"><span class="sub">Guarnigione:</span>${gar.map((g) => `<button data-a="selArmy:${g.id}">⚑ ${fmt(g.soldiers)} (morale ${Math.round(g.morale)})</button>`).join('')}</div>`;
-      if (capital) {
+      if (recruitsHere) {
         const block = besieged ? 'disabled' : '';
         html += `<div class="row"><span class="sub">Leva (${fmt(levyMax)} disponibili):</span><input type="range" min="1" max="${Math.max(1, levyMax)}" value="${this.recruitValue}" data-slider="recruit" ${levyMax < 1 ? 'disabled' : ''} /><b data-f="recruitN"></b><button class="primary" data-a="recruit" ${levyMax < 1 ? 'disabled' : block}>⚑ Recluta</button></div>
           <div class="sub" data-f="recruitCost"></div><div class="sub" data-f="levies"></div>
-          ${besieged ? '<div class="sub neg">La capitale è assediata: non si può reclutare.</div>' : ''}
-          <div class="row"><button data-a="gov">📜 Governo: ${esc(government(w, me).name)}</button></div>`;
+          ${besieged ? `<div class="sub neg">${esc(s.name)} è assediata: non si può reclutare né entrare. Attacca gli assedianti per liberarla.</div>` : ''}`;
+      } else if (s.type === 'village' || s.type === 'camp') {
+        html += `<div class="sub">Si recluta nella capitale, nelle città e nei castelli.</div>`;
       }
+      if (capital) html += `<div class="row"><button data-a="gov">📜 Governo: ${esc(government(w, me).name)}</button></div>`;
     } else if (s.owner !== null) {
       html += `<div class="sub">Seleziona un tuo esercito e tocca questo insediamento per assediarlo.</div>`;
     }

@@ -6,7 +6,7 @@ import { cells, distance, garrisonArmies, getSettlement, hostile, isBesieged, ow
 import { effectiveForce } from './quality';
 import { settlementDefense } from './siege';
 import { armySpeed, nearestRefuge } from './armies';
-import { recruitCost, validateCommand } from '../commands/apply';
+import { canRecruitAt, recruitCost, validateCommand } from '../commands/apply';
 import { recruitCap } from './economy';
 import type { Command } from '../commands/types';
 import type { Army, Nation, Settlement, World } from './types';
@@ -74,13 +74,15 @@ function recruit(world: World, n: Nation, minRecruit: number, reserve: number) {
   if (n.levies.length) return;
   // wait for a meaningful batch instead of raising many tiny armies
   if (n.recruitPool < Math.max(minRecruit, recruitCap(world, n.id) * H(world).recruitBatchOfCap)) return;
-  const cap = capitalOf(world, n.id);
-  if (!cap || isBesieged(world, cap.id)) return;
+  // capital first; if it is besieged, the biggest free city or castle
+  let cap = capitalOf(world, n.id);
+  if (!cap || isBesieged(world, cap.id)) cap = ownedSettlements(world, n.id).filter((s) => canRecruitAt(world, s) && !isBesieged(world, s.id) && !s.pendingOutcome).sort((a, b) => b.population - a.population || a.id - b.id)[0];
+  if (!cap) return;
   const unit = recruitCost(world, 1);
   const byGold = Math.floor((n.res.gold * (1 - reserve)) / Math.max(unit.gold, 1e-9));
   const byFood = unit.food > 0 ? Math.floor(n.res.food / unit.food) : Infinity;
   const count = Math.floor(Math.min(n.recruitPool, byGold, byFood, world.data.balance.army.maxSoldiers));
-  if (count >= minRecruit) send(world, { type: 'recruit', nation: n.id, soldiers: count });
+  if (count >= minRecruit) send(world, { type: 'recruit', nation: n.id, soldiers: count, settlementId: cap.id });
 }
 
 function hireGenerals(world: World, n: Nation) {

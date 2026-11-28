@@ -109,7 +109,6 @@ export function onCapitalLost(world: World, nation: number) {
   const n = world.state.nations[nation];
   n.capitalId = null;
   n.capitalLostAt = world.state.tick;
-  n.levies = [];
   emit(world, 'capitalLost', [nation], `${n.name} ha perso la capitale!`);
 }
 

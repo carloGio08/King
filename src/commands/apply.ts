@@ -37,6 +37,7 @@ export function validateCommand(world: World, cmd: Command): CommandResult {
       const a = getArmy(world, cmd.armyId)!, t = getArmy(world, cmd.targetId);
       if (!t || t.nation !== cmd.nation || t.id === a.id) return fail('Esercito non valido');
       if (a.soldiers + t.soldiers > data.balance.army.maxSoldiers) return fail(`Massimo ${data.balance.army.maxSoldiers} soldati`);
+      if (t.status === 'garrison' && t.garrisonOf !== null && isBesieged(world, t.garrisonOf)) return fail('Quella guarnigione è assediata: non si entra');
       return OK;
     }
     case 'split': {
@@ -54,6 +55,7 @@ export function validateCommand(world: World, cmd: Command): CommandResult {
       if (cmd.settlementId === undefined) return OK;
       const s = getSettlement(world, cmd.settlementId);
       if (!s || s.owner !== cmd.nation || s.type === 'ruin') return fail('Rifugio non valido');
+      if (isBesieged(world, s.id)) return fail(`${s.name} è assediata: non si entra, attacca gli assedianti`);
       return OK;
     }
     case 'siege': {
@@ -65,9 +67,9 @@ export function validateCommand(world: World, cmd: Command): CommandResult {
     case 'retreat': return OK;
     case 'posture': return ['aggressive', 'defensive', 'evade'].includes(cmd.posture) ? OK : fail('Postura non valida');
     case 'recruit': {
-      const cap = capitalOf(world, cmd.nation);
-      if (!cap) return fail('Nessuna capitale');
-      if (isBesieged(world, cap.id)) return fail('La capitale è assediata');
+      const at = recruitSite(world, cmd.nation, cmd.settlementId);
+      if (!at) return fail(cmd.settlementId === undefined ? 'Nessuna capitale' : 'Qui non si può reclutare: serve la capitale, una città o un castello');
+      if (isBesieged(world, at.id)) return fail(`${at.name} è assediata: non si può reclutare`);
       const n = Math.floor(cmd.soldiers);
       if (n < 1) return fail('Numero non valido');
       if (n > data.balance.army.maxSoldiers) return fail(`Massimo ${data.balance.army.maxSoldiers} soldati`);
@@ -99,6 +101,18 @@ export function validateCommand(world: World, cmd: Command): CommandResult {
     }
   }
   return fail('Comando sconosciuto');
+}
+
+/** Where a levy is raised: the given settlement if it can recruit (capital, city or castle), else the capital. */
+export function recruitSite(world: World, nation: number, settlementId?: number) {
+  if (settlementId === undefined) return capitalOf(world, nation);
+  const s = getSettlement(world, settlementId);
+  if (!s || s.owner !== nation || s.pendingOutcome) return undefined;
+  return canRecruitAt(world, s) ? s : undefined;
+}
+export function canRecruitAt(world: World, s: { id: number; type: string; owner: number | null }): boolean {
+  if (s.owner === null) return false;
+  return world.state.nations[s.owner].capitalId === s.id || (world.data.balance.army.recruitTypes as string[]).includes(s.type);
 }
 
 export function recruitCost(world: World, soldiers: number) {
@@ -133,7 +147,7 @@ export function applyCommand(world: World, cmd: Command): CommandResult {
     case 'found': giveOrders(world, army!, [{ kind: 'found', x: cmd.x ?? army!.x, y: cmd.y ?? army!.y }], !!cmd.queue); break;
     case 'upgrade': startUpgrade(world, getSettlement(world, cmd.settlementId)!, cmd.to); break;
     case 'refuge': {
-      const s = cmd.settlementId !== undefined ? getSettlement(world, cmd.settlementId) : nearestRefuge(world, cmd.nation, army!, undefined, 0, false);
+      const s = cmd.settlementId !== undefined ? getSettlement(world, cmd.settlementId) : nearestRefuge(world, cmd.nation, army!);
       if (!s) return fail('Nessun rifugio');
       giveOrders(world, army!, [{ kind: 'refuge', settlementId: s.id }], !!cmd.queue);
       break;
@@ -156,9 +170,11 @@ export function applyCommand(world: World, cmd: Command): CommandResult {
       pay(nation, recruitCost(world, n));
       nation.recruitPool -= n;
       drainPopulation(world, cmd.nation, n);
-      const last = nation.levies.length ? nation.levies[nation.levies.length - 1].endsAt : state.tick;
+      const at = recruitSite(world, cmd.nation, cmd.settlementId)!;
+      const queue = nation.levies.filter((l) => l.settlementId === at.id);
+      const last = queue.length ? queue[queue.length - 1].endsAt : state.tick;
       const start = Math.max(last, state.tick);
-      nation.levies.push({ soldiers: n, startedAt: start, endsAt: start + levyDurationTicks(world, nation, n) });
+      nation.levies.push({ soldiers: n, startedAt: start, endsAt: start + levyDurationTicks(world, nation, n), settlementId: at.id });
       break;
     }
     case 'recruitGeneral': {

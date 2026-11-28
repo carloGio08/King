@@ -6,17 +6,17 @@ import { createArmy, tickArmies } from './armies';
 import { detectEngagements, tickBattles } from './combat';
 import { tickSieges } from './siege';
 import { tickEconomy, recruitCap } from './economy';
-import { createSettlement, tickSettlements, capitalOf } from './settlements';
+import { createSettlement, tickSettlements } from './settlements';
 import { tickVictory } from './victory';
 import { runAi } from './ai';
 import { Rng, hashSeed } from './rng';
-import { emit, ticks } from './query';
+import { emit, getSettlement, ticks } from './query';
 import { AI_NAMES, MAJOR_COLORS, PLAYER_NAME, TRIBE_COLORS, TRIBE_NAMES } from './names';
 import { applyCommand, type CommandResult } from '../commands/apply';
 import type { Command } from '../commands/types';
 import type { Difficulty, GameState, Nation, NationKind, Personality, StaticMap, Vec, World } from './types';
 
-export const STATE_VERSION = 4; // bump when map generation or state shape changes (old saves are discarded)
+export const STATE_VERSION = 5; // bump when map generation or state shape changes (old saves are discarded)
 
 export interface WorldOptions {
   seed: number;
@@ -237,10 +237,11 @@ export function applyNow(world: World, cmd: Command): CommandResult {
 function tickLevies(world: World) {
   const t = world.state.tick;
   for (const n of world.state.nations) {
-    while (n.levies.length && t >= n.levies[0].endsAt) {
-      const lv = n.levies.shift()!;
-      const cap = capitalOf(world, n.id);
-      if (!cap) continue;
+    for (const lv of [...n.levies]) {
+      const cap = getSettlement(world, lv.settlementId);
+      if (!cap || cap.owner !== n.id) { n.levies.splice(n.levies.indexOf(lv), 1); continue; } // settlement lost: levy lost
+      if (t < lv.endsAt) continue;
+      n.levies.splice(n.levies.indexOf(lv), 1);
       const off = world.map.cellSize * world.data.balance.army.levySpawnOffsetCells;
       const a = createArmy(world, n.id, cap.x + off, cap.y + off, lv.soldiers);
       if (n.kind !== 'player') a.posture = 'aggressive';

@@ -110,6 +110,7 @@ export function garrisonCapacityLeft(world: World, s: Settlement): number {
 
 export function enterGarrison(world: World, a: Army, s: Settlement): boolean {
   if (s.owner !== a.nation || s.type === 'ruin' || s.pendingOutcome) return false;
+  if (isBesieged(world, s.id)) return false; // nobody gets in through a siege: break it by attacking the besiegers
   if (garrisonCapacityLeft(world, s) < a.soldiers) return false;
   leaveSiege(world, a);
   a.status = 'garrison'; a.garrisonOf = s.id; a.x = s.x; a.y = s.y; a.path = null; a.pathGoal = null; a.sortie = false;
@@ -259,7 +260,7 @@ function processOrders(world: World, a: Army) {
       if (moveToward(world, a, s, arrive)) {
         const routing = a.status === 'routing';
         const ok = enterGarrison(world, a, s);
-        if (!ok) emit(world, 'commandRejected', [a.nation], `${s.name}: guarnigione piena`, { x: s.x, y: s.y });
+        if (!ok) emit(world, 'commandRejected', [a.nation], isBesieged(world, s.id) ? `${s.name} è assediata: attacca gli assedianti per liberarla` : `${s.name}: guarnigione piena`, { x: s.x, y: s.y });
         a.orders.shift(); a.path = null; a.pathGoal = null;
         if (!ok) a.status = routing && world.state.tick < a.routUntil ? 'routing' : (a.orders.length ? 'moving' : 'idle');
         if (ok && a.orders.length && world.state.tick >= a.routUntil) { /* next order will make it leave */ }

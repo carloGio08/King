@@ -7,7 +7,7 @@ import type { SettlementType } from '../src/sim/data';
 
 /** Quality exactly 1: morale 50, full food, no experience, no general. */
 function siegeTime(type: SettlementType, garrison: number, mode: 'blockade' | 'assault' = 'blockade', soldiers = 1000): number {
-  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; } });
+  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; d.balance.siege.blockadeLossPerRound = 0; d.balance.siege.assaultLossPerRound = 0; } });
   town(w, 100, 400, 'city', 0, 500);
   const target = town(w, 1000, 400, type, 1, 100);
   refresh(w);
@@ -19,23 +19,23 @@ function siegeTime(type: SettlementType, garrison: number, mode: 'blockade' | 'a
   return runUntil(w, () => !!target.pendingOutcome || target.owner !== 1, 3000);
 }
 
-/** Faster than the original 2/5/12 min references, by request: village ~10 s, city ~25 s, castle ~60 s. */
-describe('siege reference durations (1000 soldiers, quality 1)', () => {
-  const ref: [SettlementType, number][] = [['village', 10], ['city', 25], ['castle', 60]];
+/** By request: fast sieges of empty towns (village ~13 s, city ~33 s, castle ~80 s); garrisons make them much harder. */
+describe('siege reference durations (1000 soldiers, quality 1, losses off)', () => {
+  const ref: [SettlementType, number][] = [['village', 13.3], ['city', 33.3], ['castle', 80]];
   for (const [type, secs] of ref) {
-    it(`${type}: empty ≈ ${secs} s, with 500 garrison ≈ double`, () => {
+    it(`${type}: empty ≈ ${secs} s, with 500 garrison ≈ triple`, () => {
       const empty = siegeTime(type, 0);
       expect(empty).toBeGreaterThan(secs * 0.9); expect(empty).toBeLessThan(secs * 1.1);
-      // a castle held by 500 has D = 24: the 50 × D threshold needs ≥ 1200 effective force,
-      // so the doubling rule is checked with a besieger above the threshold (ratio is force-independent)
-      const n = type === 'castle' ? 1250 : 1000;
+      // a castle held by 500 has D = 36: the 50 × D threshold needs ≥ 1800 effective force,
+      // so it is checked with a besieger above the threshold (the ratio is force-independent)
+      const n = type === 'castle' ? 1900 : 1000;
       const held = siegeTime(type, 500, 'blockade', n) / siegeTime(type, 0, 'blockade', n);
-      expect(held).toBeGreaterThan(1.8); expect(held).toBeLessThan(2.2);
+      expect(held).toBeGreaterThan(2.7); expect(held).toBeLessThan(3.3);
     });
   }
   it('assault doubles the bar speed but costs soldiers', () => {
     const t = siegeTime('village', 0, 'assault');
-    expect(t).toBeGreaterThan(4.5); expect(t).toBeLessThan(6);
+    expect(t).toBeGreaterThan(6); expect(t).toBeLessThan(7.5);
   });
   it('a too-weak besieger cannot progress (force < 50 × D) and the bar falls', () => {
     const w = blankWorld({ width: 1600, height: 800 });
@@ -77,10 +77,10 @@ function captureVillage() {
 }
 
 describe('siege outcome', () => {
-  it('garrison survivors rout, then assimilation transfers the settlement at 30% output', () => {
+  it('the garrison dies with its town, then assimilation transfers the settlement at 30% output', () => {
     const { w, target, A, g } = captureVillage();
     expect(target.pendingOutcome).not.toBeNull();
-    expect(g.status).toBe('routing');
+    expect(w.state.armies.includes(g)).toBe(false);
     expect(A.sieges).toBe(1);
     const gold0 = w.state.nations[0].res.gold;
     issue(w, { type: 'chooseOutcome', nation: 0, settlementId: target.id, outcome: 'assimilate' });
@@ -171,5 +171,40 @@ describe('elimination', () => {
     expect(w.state.nations[1].alive).toBe(false);
     expect(w.state.armies.includes(far)).toBe(false);
     expect(w.state.armies.some((a) => a.nation === 1)).toBe(false);
+  });
+});
+
+describe('harder sieges', () => {
+  it('besiegers lose soldiers every round, more against a bigger garrison and in assault', () => {
+    const loss = (garrison: number, mode: 'blockade' | 'assault') => {
+      const w = blankWorld({ width: 1600, height: 800 });
+      const t = town(w, 1000, 400, 'city', 1, 500); refresh(w);
+      if (garrison) { const g = army(w, 1, 1000, 400, garrison, 60); g.status = 'garrison'; g.garrisonOf = t.id; }
+      const A = army(w, 0, 960, 400, 3000, 80);
+      issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: t.id, mode });
+      runUntil(w, () => A.status === 'sieging', 20);
+      const s0 = A.soldiers; runSeconds(w, 10);
+      return (s0 - A.soldiers) / s0;
+    };
+    const none = loss(0, 'blockade'), held = loss(1200, 'blockade'), storm = loss(1200, 'assault');
+    expect(none).toBeGreaterThan(0);
+    expect(held).toBeGreaterThan(none * 1.5);
+    expect(storm).toBeGreaterThan(held * 2);
+  });
+  it('nobody can enter a besieged town; relief must attack the besiegers', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const t = town(w, 1000, 400, 'city', 1, 500); refresh(w);
+    const A = army(w, 0, 960, 400, 3000, 80);
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: t.id, mode: 'blockade' });
+    runUntil(w, () => A.status === 'sieging', 20);
+    const relief = army(w, 1, 1300, 400, 200);
+    const ev = w.events.length;
+    issue(w, { type: 'refuge', nation: 1, armyId: relief.id, settlementId: t.id });
+    runSeconds(w, 0.2);
+    expect(w.events.slice(ev).some((e) => e.type === 'commandRejected')).toBe(true);
+    expect(relief.status).not.toBe('garrison');
+    issue(w, { type: 'attack', nation: 1, armyId: relief.id, targetId: A.id });
+    runUntil(w, () => w.state.battles.length > 0, 30);
+    expect(w.state.battles.length).toBe(1);
   });
 });

@@ -1,4 +1,5 @@
 import { rout } from './combat';
+import { removeArmy } from './armies';
 import { createArmyGeneralXp } from './generals';
 import { onCapitalLost, isCapital } from './settlements';
 import { dt, emit, garrisonArmies, getArmy, getSettlement, government, ticks, trait } from './query';
@@ -62,6 +63,15 @@ export function siegeRate(world: World, s: Settlement, force: number, mode: Sieg
   return c.k * (force / Math.max(D, 1e-6)) * (mode === 'assault' ? c.assaultMultiplier : 1);
 }
 
+/** Fraction of besiegers lost per siege round. */
+export function siegeLossPerRound(world: World, s: Settlement, siege: Siege, force: number): number {
+  const c = world.data.balance.siege;
+  const { garrisonForce } = settlementDefense(world, s);
+  const base = siege.mode === 'assault' ? c.assaultLossPerRound : c.blockadeLossPerRound;
+  const mult = 1 + Math.min(c.defenderLossMultMax, c.defenderLossFactor * (garrisonForce / Math.max(force, 1)));
+  return base * mult * Math.sqrt(world.data.settlementTypes[s.type].defenseBase / c.lossDefenseRef);
+}
+
 export function lootFor(world: World, s: Settlement, destroy: boolean): Cost {
   const c = world.data.balance.siege;
   const t = world.data.settlementTypes[s.type];
@@ -90,7 +100,11 @@ function endSiege(world: World, siege: Siege) {
 function captureSettlement(world: World, siege: Siege, s: Settlement) {
   const c = world.data.balance.siege;
   const armies = besiegers(world, siege);
-  for (const g of garrisonArmies(world, s.id)) { g.status = 'idle'; g.garrisonOf = null; rout(world, g, s, null); }
+  // when the walls fall, nobody inside survives
+  const fallen = garrisonArmies(world, s.id);
+  const dead = Math.round(fallen.reduce((x, g) => x + g.soldiers, 0));
+  for (const g of fallen) removeArmy(world, g);
+  if (dead > 0) emit(world, 'armyDestroyed', [s.owner, siege.nation], `La guarnigione di ${s.name} è stata annientata (${dead} soldati)`, { x: s.x, y: s.y, refId: s.id });
   for (const a of armies) { a.sieges += 1; createArmyGeneralXp(world, a, world.data.generals.xpPerSiege); }
   const prev = s.owner;
   endSiege(world, siege);
@@ -173,10 +187,11 @@ export function tickSieges(world: World) {
         for (const g of garrisonArmies(world, s.id)) g.morale = Math.max(0, g.morale - c.starveMoraleLossPerSecond * step);
       }
     }
-    // assault rounds cost the besiegers soldiers
+    // every round the defenders bleed the besiegers: more defenders, more losses; assaults cost far more
     if (t >= siege.nextRound) {
       siege.nextRound = t + ticks(world, c.roundSeconds);
-      if (siege.mode === 'assault') for (const a of active) a.soldiers -= a.soldiers * c.assaultLossPerRound;
+      const frac = siegeLossPerRound(world, s, siege, force);
+      for (const a of active) a.soldiers -= a.soldiers * frac;
     }
     // a starving garrison breaks out
     for (const g of garrisonArmies(world, s.id)) {

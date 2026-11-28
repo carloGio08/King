@@ -44,7 +44,7 @@ export function startBattle(world: World, attacker: Army, defender: Army): Battl
   };
   attacker.battleId = b.id; defender.battleId = b.id;
   world.state.battles.push(b);
-  emit(world, 'attacked', [defender.nation], 'Un tuo esercito è stato attaccato!', { x: b.x, y: b.y, refId: defender.id });
+  emit(world, 'attacked', [defender.nation, attacker.nation], 'Battaglia! Gli eserciti si sono scontrati', { x: b.x, y: b.y, refId: defender.id });
   return b;
 }
 
@@ -61,8 +61,13 @@ export function detectEngagements(world: World) {
       if ((b.status as string) === 'battle' || (a.status as string) === 'battle') continue;
       if (!hostile(a.nation, b.nation)) continue;
       if (distance(a, b) > contact) continue;
+      // hostile armies that meet always fight; the attacker is whoever was going for the other,
+      // else the aggressive one, else the one on the move (it walked into the other)
       if (attacks(a, b)) startBattle(world, a, b);
       else if (attacks(b, a)) startBattle(world, b, a);
+      else if (a.status === 'moving' && b.status !== 'moving') startBattle(world, a, b);
+      else if (b.status === 'moving' && a.status !== 'moving') startBattle(world, b, a);
+      else if (a.id < b.id) startBattle(world, a, b); else startBattle(world, b, a);
     }
   }
 }
@@ -193,7 +198,8 @@ export function rout(world: World, a: Army, from: Vec, winner: Army | null) {
     return;
   }
   const minD = cells(world, c.routMinRefugeDistCells);
-  const refuge = nearestRefuge(world, a.nation, a, from, minD) ?? nearestRefuge(world, a.nation, a, from, minD, false) ?? nearestRefuge(world, a.nation, a);
+  // besieged settlements never take refugees
+  const refuge = nearestRefuge(world, a.nation, a, from, minD) ?? nearestRefuge(world, a.nation, a);
   a.status = 'routing';
   a.battleId = null;
   a.routUntil = world.state.tick + ticks(world, c.routLockSeconds);

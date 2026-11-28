@@ -36,16 +36,22 @@ describe('battle acceptance: 2:1', () => {
     const t = runUntil(w, () => !w.state.battles.includes(b), 300);
     expect(t).toBeGreaterThanOrEqual(10); expect(t).toBeLessThanOrEqual(40);
   });
-  it('defensive armies do not start battles; aggressive ones do', () => {
+  it('hostile armies that meet always fight, whatever their posture or destination', () => {
     const w = blankWorld({ width: 1600, height: 800 });
-    const A = army(w, 0, 790, 400, 100), B = army(w, 1, 805, 400, 100);
-    runSeconds(w, 3);
-    expect(w.state.battles.length).toBe(0);
-    A.posture = 'aggressive';
-    runSeconds(w, 2);
+    const A = army(w, 0, 600, 400, 100), B = army(w, 1, 1000, 400, 100);
+    A.posture = 'defensive'; B.posture = 'defensive';
+    issue(w, { type: 'move', nation: 0, armyId: A.id, x: 1200, y: 400 });
+    issue(w, { type: 'move', nation: 1, armyId: B.id, x: 400, y: 400 });
+    runUntil(w, () => w.state.battles.length > 0, 30);
     expect(w.state.battles.length).toBe(1);
-    expect(w.state.battles[0].attacker).toBe(A.id);
-    void B;
+  });
+  it('an idle army walked into is attacked by the one on the move', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const A = army(w, 0, 790, 400, 100), B = army(w, 1, 900, 400, 100);
+    issue(w, { type: 'move', nation: 1, armyId: B.id, x: 700, y: 400 });
+    runUntil(w, () => w.state.battles.length > 0, 20);
+    expect(w.state.battles[0].attacker).toBe(B.id);
+    void A;
   });
   it('flank attack by a reinforcement costs the enemy 10 morale and the allies merge', () => {
     const w = blankWorld({ width: 1600, height: 800 });

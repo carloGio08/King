@@ -117,7 +117,8 @@
     "linkMaxBlocked": 0.25,
     "linkWobble": 0.25,
     "linkWobbleScale": 0.06,
-    "linkWobbleCells": 6
+    "linkWobbleCells": 6,
+    "linkNeighbours": 5
   },
   "settlement": {
     "foundSeconds": 20,
@@ -212,7 +213,11 @@
     "pursueArriveCells": 1,
     "levySoldiersUnit": 100,
     "avoidSettlementCells": 6,
-    "avoidPenaltyPerCell": 4
+    "avoidPenaltyPerCell": 4,
+    "recruitTypes": [
+      "city",
+      "castle"
+    ]
   },
   "quality": {
     "moraleMin": 0.6,
@@ -249,14 +254,14 @@
     "reinforceCheckSeconds": 1
   },
   "siege": {
-    "k": 0.02,
+    "k": 0.015,
     "minForcePerDefense": 50,
-    "garrisonForceDivisor": 500,
+    "garrisonForceDivisor": 250,
     "decayPerSecond": 3,
     "maxProgress": 100,
     "siegeDistanceCells": 5,
     "assaultMultiplier": 2,
-    "assaultLossPerRound": 0.01,
+    "assaultLossPerRound": 0.006,
     "roundSeconds": 1,
     "starveFoodPerSecond": 1,
     "starveMoraleLossPerSecond": 1.5,
@@ -269,7 +274,11 @@
     "assimilationRecruitFactor": 0.5,
     "destroyLootMult": 2.5,
     "lootStoreMin": 0.5,
-    "ruinBurnSeconds": 180
+    "ruinBurnSeconds": 180,
+    "blockadeLossPerRound": 0.0015,
+    "defenderLossFactor": 2,
+    "defenderLossMultMax": 4,
+    "lossDefenseRef": 5
   },
   "victory": {
     "populationShare": 0.6,

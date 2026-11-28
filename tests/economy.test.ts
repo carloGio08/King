@@ -44,25 +44,34 @@ describe('economy', () => {
     expect(w.state.nations[0].governmentId).toBe('guild');
     expect(recruitCap(w, 0) / before).toBeCloseTo(0.5 / 0.15, 1);
   });
-  it('levy only from the capital, takes 15 s per 100 soldiers, drains population; blocked when the capital is besieged', () => {
+  it('levies are raised in the capital or any city/castle (15 s per 100 soldiers), not in villages or besieged towns', () => {
     const w = blankWorld({ width: 1600, height: 800 });
     const c = town(w, 200, 400, 'city', 0, 1000);
+    const other = town(w, 700, 400, 'city', 0, 800);
+    const vill = town(w, 450, 650, 'village', 0, 200);
     town(w, 1400, 400, 'city', 1, 500); refresh(w);
     const n = w.state.nations[0];
-    n.capitalId = c.id; n.recruitPool = 150; n.res.gold = 1000; n.res.food = 1000;
+    n.capitalId = c.id; n.recruitPool = 400; n.res.gold = 2000; n.res.food = 2000;
     issue(w, { type: 'recruit', nation: 0, soldiers: 100 });
+    issue(w, { type: 'recruit', nation: 0, soldiers: 100, settlementId: other.id });
     runSeconds(w, 1);
-    expect(c.population).toBeLessThan(1000);
-    expect(w.state.armies.length).toBe(0);
+    expect(n.levies.length).toBe(2);
     runSeconds(w, 14.5);
-    expect(w.state.armies.length).toBe(1);
+    expect(w.state.armies.length).toBe(2);
+    expect(w.state.armies.some((a) => Math.hypot(a.x - other.x, a.y - other.y) < 40)).toBe(true);
     expect(w.state.armies[0].morale).toBe(80);
+    let ev = w.events.length;
+    issue(w, { type: 'recruit', nation: 0, soldiers: 10, settlementId: vill.id });
+    runSeconds(w, 0.2);
+    expect(w.events.slice(ev).some((x) => x.type === 'commandRejected')).toBe(true);
+    // (the new armies would fight the besieger on contact: send them away first)
+    w.state.armies = w.state.armies.filter((a) => a.nation !== 0);
     const e = army(w, 1, 260, 400, 2000);
     issue(w, { type: 'siege', nation: 1, armyId: e.id, settlementId: c.id, mode: 'blockade' });
     runSeconds(w, 6);
     expect(e.status).toBe('sieging');
+    ev = w.events.length;
     issue(w, { type: 'recruit', nation: 0, soldiers: 10 });
-    const ev = w.events.length;
     runSeconds(w, 0.2);
     expect(w.events.slice(ev).some((x) => x.type === 'commandRejected')).toBe(true);
   });

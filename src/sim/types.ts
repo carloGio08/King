@@ -23,7 +23,8 @@ export interface Nation {
   originalCapitalId: number | null;
   capitalLostAt: number | null;
   levyPenaltyUntil: number;
-  levies: { soldiers: number; endsAt: number; startedAt: number }[];
+  /** Levies in progress, each raised in a recruiting settlement (capital, cities, castles). */
+  levies: { soldiers: number; endsAt: number; startedAt: number; settlementId: number }[];
   alive: boolean;
   aiNextDecision: number;
   /** Per-minute rates, updated by the economy for the UI. */
