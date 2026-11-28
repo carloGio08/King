@@ -7,7 +7,7 @@ import type { SettlementType } from '../src/sim/data';
 
 /** Quality exactly 1: morale 50, full food, no experience, no general. */
 function siegeTime(type: SettlementType, garrison: number, mode: 'blockade' | 'assault' = 'blockade', soldiers = 1000): number {
-  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; d.balance.siege.blockadeLossPerRound = 0; d.balance.siege.assaultLossPerRound = 0; } });
+  const w = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.army.supplyMaxSeconds = 1e6; d.balance.army.refugeMoraleRecoveryPerSecond = 0; d.balance.siege.starveFoodPerSecond = 0; d.balance.siege.blockadeLossPerRound = 0; d.balance.siege.assaultLossPerRound = 0; d.balance.army.foreignTerritoryMoralePerSecond = 0; } });
   town(w, 100, 400, 'city', 0, 500);
   const target = town(w, 1000, 400, type, 1, 100);
   refresh(w);

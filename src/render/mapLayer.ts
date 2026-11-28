@@ -255,6 +255,31 @@ export class MapPainter {
         }
       }
     }
+    // compass rose and scale bar, inked into the parchment
+    const cr = { x: 330, y: 330, r: 190 };
+    if (inR(cr.x, cr.y, cr.r + 40)) {
+      ctx.strokeStyle = hexToRgba(INK, 0.55); ctx.fillStyle = hexToRgba(INK, 0.5); ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(cr.x, cr.y, cr.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cr.x, cr.y, cr.r * 0.86, 0, Math.PI * 2); ctx.setLineDash([4, 6]); ctx.stroke(); ctx.setLineDash([]);
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2, len = k % 4 === 0 ? 1 : k % 2 === 0 ? 0.62 : 0.4;
+        const tipX = cr.x + Math.sin(a) * cr.r * len, tipY = cr.y - Math.cos(a) * cr.r * len;
+        const wA = a + Math.PI / 2, wid = cr.r * (k % 4 === 0 ? 0.11 : 0.07);
+        ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.lineTo(cr.x + Math.sin(wA) * wid, cr.y - Math.cos(wA) * wid); ctx.lineTo(cr.x - Math.sin(wA) * wid, cr.y + Math.cos(wA) * wid); ctx.closePath();
+        ctx.fillStyle = k === 0 ? 'rgba(170,60,50,0.7)' : k % 4 === 0 ? hexToRgba(INK, 0.55) : hexToRgba(INK, 0.25);
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = hexToRgba(INK, 0.75); ctx.font = `italic 44px 'IM Fell English', Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('N', cr.x, cr.y - cr.r - 30);
+    }
+    const sb = { x: 140, y: map.height - 130, len: 1000 };
+    if (inR(sb.x + sb.len / 2, sb.y, sb.len)) {
+      ctx.strokeStyle = hexToRgba(INK, 0.7); ctx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) { ctx.fillStyle = k % 2 ? 'rgba(236,222,186,0.8)' : hexToRgba(INK, 0.6); ctx.fillRect(sb.x + (k * sb.len) / 4, sb.y, sb.len / 4, 14); }
+      ctx.strokeRect(sb.x, sb.y, sb.len, 14);
+      ctx.fillStyle = hexToRgba(INK, 0.75); ctx.font = `italic 34px 'IM Fell English', Georgia, serif`; ctx.textAlign = 'center';
+      ctx.fillText('mille passi', sb.x + sb.len / 2, sb.y + 50);
+    }
     // vignette + frame
     const vg = ctx.createRadialGradient(map.width / 2, map.height / 2, Math.min(map.width, map.height) * 0.35, map.width / 2, map.height / 2, Math.max(map.width, map.height) * 0.72);
     vg.addColorStop(0, 'rgba(90,60,30,0)'); vg.addColorStop(1, 'rgba(90,60,30,0.22)');

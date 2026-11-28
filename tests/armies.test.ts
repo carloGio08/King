@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blankWorld, town, refresh, army, runSeconds, runUntil } from './helpers';
 import { issue } from '../src/sim/world';
-import { mergeInto, splitArmy } from '../src/sim/armies';
+import { mergeInto, splitArmy, territorySpeedMult } from '../src/sim/armies';
 
 describe('merge and split', () => {
   it('split then merge conserves soldiers and supplies', () => {
@@ -112,5 +112,20 @@ describe('paths avoid settlements', () => {
     const a = army(w, 0, 200, 400, 1000);
     issue(w, { type: 'siege', nation: 0, armyId: a.id, settlementId: t.id, mode: 'blockade' });
     expect(runUntil(w, () => a.status === 'sieging', 60)).toBeLessThan(60);
+  });
+});
+
+describe('territory', () => {
+  it('armies are faster at home and slower in a rival land; morale rises at home and drains abroad', () => {
+    const w = blankWorld({ width: 2400, height: 800 });
+    town(w, 400, 400, 'city', 0, 1000); town(w, 2000, 400, 'city', 1, 1000); refresh(w);
+    const home = army(w, 0, 420, 380, 100, 60), away = army(w, 0, 1980, 380, 100, 60);
+    const v = w.data.balance.army;
+    expect(territorySpeedMult(w, home)).toBe(v.ownTerritorySpeedMult);
+    expect(territorySpeedMult(w, away)).toBe(v.foreignTerritorySpeedMult);
+    runSeconds(w, 60);
+    expect(home.morale).toBeGreaterThan(60);
+    expect(away.morale).toBeLessThan(60);
+    expect(away.morale).toBeGreaterThanOrEqual(v.foreignTerritoryMoraleFloor);
   });
 });

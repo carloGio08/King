@@ -4,12 +4,13 @@ import { canFoundAt } from './settlements';
 import { capitalOf } from './settlements';
 import { cells, distance, garrisonArmies, getSettlement, hostile, isBesieged, ownedSettlements, supplyRatio, ticks } from './query';
 import { effectiveForce } from './quality';
-import { settlementDefense } from './siege';
+import { settlementDefense, siegeLossPerRound } from './siege';
+import { ownerAt } from './influence';
 import { armySpeed, nearestRefuge } from './armies';
 import { canRecruitAt, recruitCost, validateCommand } from '../commands/apply';
 import { recruitCap } from './economy';
 import type { Command } from '../commands/types';
-import type { Army, Nation, Settlement, World } from './types';
+import type { Army, Nation, Settlement, Siege, World } from './types';
 
 /** Lanchester-flavoured win estimate from a force ratio. */
 export function winProbability(ratio: number): number {
@@ -136,11 +137,18 @@ function chooseSiegeTarget(world: World, n: Nation, a: Army, minWin: number, wei
     if (F < c.minForcePerDefense * D * H(world).siegeForceMargin) continue;
     const threat = enemyForceNear(world, n.id, s, radius) + garrisonArmies(world, s.id).reduce((x, g) => x + effectiveForce(world, g), 0) * H(world).garrisonThreatWeight;
     if (threat > 0 && winProbability(F / threat) < minWin) continue;
-    const siegeMin = c.maxProgress / (c.k * (F / D)) / 60;
-    const travelMin = d / armySpeed(world, a) / 60;
+    const siegeSec = c.maxProgress / (c.k * (F / D));
+    const siegeMin = siegeSec / 60;
+    // projected attrition: skip sieges that would bleed the army white
+    const lossPerSec = siegeLossPerRound(world, s, { mode: 'blockade' } as Siege, F) / c.roundSeconds;
+    if (1 - Math.pow(1 - lossPerSec, siegeSec) > H(world).maxSiegeLossShare) continue;
+    // marching through rival land is slow and costs morale; border towns are the natural targets
+    const foreign = foreignShare(world, n.id, a, s);
+    const travelMin = d / armySpeed(world, a) / 60 * (1 + foreign * H(world).foreignPathPenalty);
+    const border = nearOwnLand(world, n.id, s) ? H(world).borderTargetBonus : 1;
     const isMajorCapital = s.owner !== null && world.state.nations[s.owner].kind !== 'tribe' && world.state.nations[s.owner].originalCapitalId === s.id;
     const value = ((H(world).typeValue as Record<string, number>)[s.type] ?? 1) * (isMajorCapital ? ai.capitalTargetMult : 1);
-    const score = value * weight / (1 + travelMin * ai.marchTimePenaltyPerMinute * H(world).marchPenaltyScale + siegeMin * H(world).siegeMinutesPenalty);
+    const score = value * border * weight / (1 + travelMin * ai.marchTimePenaltyPerMinute * H(world).marchPenaltyScale + siegeMin * H(world).siegeMinutesPenalty);
     if (score > bestScore) {
       bestScore = score;
       const mode = F > c.minForcePerDefense * D * H(world).assaultForceMult && s.type !== 'castle' ? 'assault' : 'blockade';
@@ -148,6 +156,26 @@ function chooseSiegeTarget(world: World, n: Nation, a: Army, minWin: number, wei
     }
   }
   return best;
+}
+
+/** Share of the straight line from a to b that runs through other nations' land. */
+function foreignShare(world: World, nation: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const steps = 24; let f = 0;
+  for (let k = 1; k <= steps; k++) {
+    const o = ownerAt(world, a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps);
+    if (o >= 0 && o !== nation) f++;
+  }
+  return f / steps;
+}
+
+/** Is the settlement close to the nation's own territory (a border town)? */
+function nearOwnLand(world: World, nation: number, s: { x: number; y: number }): boolean {
+  const r = cells(world, world.data.balance.army.actionRadiusCells);
+  for (let k = 0; k < 12; k++) {
+    const ang = (k / 12) * Math.PI * 2;
+    if (ownerAt(world, s.x + Math.cos(ang) * r, s.y + Math.sin(ang) * r) === nation) return true;
+  }
+  return false;
 }
 
 function nationDecide(world: World, n: Nation) {
@@ -175,6 +203,22 @@ function nationDecide(world: World, n: Nation) {
     }
   }
   const ready = armies.filter((a) => a.morale >= lowMorale + H(world).readyMoraleMargin && supplyRatio(world, a) >= ai.lowSuppliesRetreat + H(world).readySuppliesMargin);
+
+  // 2a. relieve besieged towns: nobody can get in, so attack the besiegers
+  for (const sg of world.state.sieges) {
+    const town = getSettlement(world, sg.settlementId);
+    if (!town || town.owner !== n.id) continue;
+    const enemies = sg.armyIds.map((id) => world.state.armies.find((x) => x.id === id)).filter((x): x is Army => !!x);
+    if (!enemies.length) continue;
+    const ef = enemies.reduce((x, e) => x + effectiveForce(world, e), 0);
+    const helper = ready.filter((r) => !busyAttacking(r) && r.status !== 'sieging' && r.status !== 'garrison')
+      .sort((p, q) => distance(p, town) - distance(q, town) || p.id - q.id)
+      .find((r) => winProbability(effectiveForce(world, r) / Math.max(ef, 1e-6)) >= H(world).reliefWinProb);
+    if (helper && send(world, { type: 'attack', nation: n.id, armyId: helper.id, targetId: enemies[0].id })) {
+      send(world, { type: 'posture', nation: n.id, armyId: helper.id, posture: 'aggressive' });
+      ready.splice(ready.indexOf(helper), 1);
+    }
+  }
 
   // 2. defend own settlements from nearby enemy armies
   const threats = world.state.armies.filter((e) => hostile(n.id, e.nation) && e.status !== 'routing' && e.status !== 'garrison'

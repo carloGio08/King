@@ -16,7 +16,7 @@ Parametro di debug: `?debugSpeed=4` accelera il tempo (equivale a `balance.time.
 ## Test
 
 ```bash
-npm test           # Vitest, 59 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
+npm test           # Vitest, 60 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
 npm run typecheck
 ```
 
@@ -103,6 +103,11 @@ Tutte modificabili nei file in `src/data/`.
 38. Leva: si recluta nella capitale **e in ogni città o castello** (`army.recruitTypes`); ogni insediamento ha la sua coda di leva e l'esercito compare lì. Un insediamento assediato non recluta; se cade, la leva in corso è persa.
 39. Assedi più duri: `k = 0,015` (vuoti: villaggio ~13 s, città ~33 s, castello ~80 s con 1000 soldati); la guarnigione pesa il doppio (`garrisonForceDivisor = 250`, 500 difensori ≈ tempo ×3). Ogni round gli assedianti perdono `blockadeLossPerRound` (0,15%) o `assaultLossPerRound` (0,6%) × (1 + 2 × forza guarnigione / forza assediante, max ×5) × √(difesa del tipo / 5).
 40. Quando un insediamento cade, **tutti i soldati della guarnigione muoiono**. In un insediamento assediato **non si entra** (rifugio, rotta e unione sono rifiutati): l'unico aiuto è attaccare gli assedianti — trascinando un esercito sulla propria città assediata parte l'attacco all'assediante più vicino. Le sortite dalla guarnigione restano possibili.
+41. Mappa 7800×5200 (celle 975×650); raggi villaggio 28 / città 46 / castello 32 celle, distanza minima 30 celle, collegamenti fino a raggi + 62 celle; 35–55 insediamenti tribali; velocità 24 u/s (traversata ~5,4 min).
+42. Territorio: nel proprio regno gli eserciti vanno ×1,25 e il morale sale lentamente (+0,06/s fino a 90); in un regno altrui vanno ×0,85 e il morale cala (−0,05/s fino a 35). Conviene attaccare le città di confine (`army.ownTerritory*`, `foreignTerritory*`).
+43. IA: preferisce bersagli vicini al proprio confine, penalizza le marce in terra altrui, scarta gli assedi con perdite previste oltre il 45%, manda eserciti a rompere gli assedi delle proprie città (`ai.heuristics`).
+44. Ogni battaglia lascia un segno sulla mappa (terra calpestata, spade incrociate, croci per le battaglie grandi), salvato con la partita (ultimi 160). Attorno agli insediamenti ci sono campi coltivati e strade tratteggiate collegano le città vicine della stessa nazione; simboli e scritte si ridimensionano con lo zoom come il resto della mappa; rosa dei venti e scala disegnate sulla pergamena.
+45. Prestazioni: percorso diretto senza A* quando la meta è vicina e in vista, ricalcolo dei percorsi verso bersagli in movimento al massimo ogni 1,5 s, euristica A* pesata 1,2; tick normale ~1,4 ms, tick con ricalcolo dei confini ~50 ms.
 35. Fluidità: pulsante ⚑ «prossimo esercito» (prima quelli fermi), voli di camera morbidi (corona, notifiche, prossimo esercito), indicatore «Dominio» con la quota di popolazione verso il 60% e le capitali rivali conquistate, nomi dei regni sulla mappa quando si allontana lo zoom.
 
 ## Guida al bilanciamento

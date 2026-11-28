@@ -14,6 +14,7 @@ import { effectiveForce } from '../sim/quality';
 import { armySpeed } from '../sim/armies';
 import { defends } from '../sim/combat';
 import { isCapital } from '../sim/settlements';
+import { Rng, hashSeed } from '../sim/rng';
 
 export interface ViewState {
   selectedArmyId: number | null;
@@ -38,18 +39,87 @@ export class Renderer {
   private view = document.createElement('canvas');
   private viewKey = '';
   private viewComplete = false;
-  private bordersVersion = -1;
+  private groundKey = '';
 
   constructor(public canvas: HTMLCanvasElement, public world: World) {
     this.ctx = canvas.getContext('2d')!;
     this.camera = new Camera(world.map.width, world.map.height);
     this.tiles = new TiledMap(world.map, world.state.seed, world.data);
-    this.tiles.overlay = (c, scale) => this.paintBorders(c, scale);
+    this.tiles.overlay = (c, scale) => { this.paintGround(c, scale); this.paintBorders(c, scale); };
     this.resize();
   }
 
   /** Map overview canvas (minimap). */
   get overview(): HTMLCanvasElement { return this.tiles.overview; }
+
+  /** Things that belong to the land itself: tilled fields around towns, roads between them, battle scars. */
+  private paintGround(c: CanvasRenderingContext2D, pxPerUnit: number) {
+    const w = this.world, map = w.map, cs = map.cellSize;
+    const dry = (x: number, y: number) => { const cx = Math.floor(x / cs), cy = Math.floor(y / cs); return cx >= 0 && cy >= 0 && cx < map.gw && cy < map.gh && map.passable[cy * map.gw + cx] === 1; };
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    // fields
+    for (const s of w.state.settlements) {
+      if (s.type === 'ruin') continue;
+      const n = { camp: 0, village: 6, city: 11, castle: 4, ruin: 0 }[s.type];
+      const rng = new Rng(hashSeed(w.state.seed ^ 0xf1e1d, s.id));
+      for (let k = 0; k < n; k++) {
+        const ang = rng.range(0, Math.PI * 2), r = rng.range(34, s.type === 'city' ? 95 : 70);
+        const x = s.x + Math.cos(ang) * r, y = s.y + Math.sin(ang) * r * 0.8;
+        if (!dry(x, y)) continue;
+        const fw = rng.range(16, 28), fh = rng.range(10, 17), rot = rng.range(-0.5, 0.5);
+        c.save(); c.translate(x, y); c.rotate(rot);
+        c.fillStyle = rng.next() < 0.5 ? 'rgba(198,170,92,0.28)' : 'rgba(132,150,86,0.24)';
+        c.beginPath(); c.rect(-fw / 2, -fh / 2, fw, fh); c.fill();
+        c.strokeStyle = 'rgba(58,42,28,0.32)'; c.lineWidth = Math.max(0.6, 0.7 / pxPerUnit); c.stroke();
+        c.strokeStyle = 'rgba(58,42,28,0.18)';
+        c.beginPath(); for (let t = -fw / 2 + 3; t < fw / 2; t += 3.5) { c.moveTo(t, -fh / 2); c.lineTo(t, fh / 2); } c.stroke();
+        c.restore();
+      }
+    }
+    // roads between nearby towns of the same nation
+    const roadMax = (w.data.balance.influence.radius.village * 2 + w.data.balance.influence.linkGapCells) * cs;
+    const byNation = new Map<number, Settlement[]>();
+    for (const s of w.state.settlements) if (s.owner !== null && s.type !== 'ruin') (byNation.get(s.owner) ?? byNation.set(s.owner, []).get(s.owner)!).push(s);
+    c.strokeStyle = 'rgba(110,80,50,0.55)'; c.lineWidth = Math.max(1.4, 1.1 / pxPerUnit); c.setLineDash([5, 4]);
+    for (const list of byNation.values()) {
+      const done = new Set<string>();
+      for (const a of list) {
+        const near = list.filter((b) => b !== a && Math.hypot(b.x - a.x, b.y - a.y) <= roadMax).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y)).slice(0, 2);
+        for (const b of near) {
+          const key = a.id < b.id ? `${a.id},${b.id}` : `${b.id},${a.id}`;
+          if (done.has(key)) continue; done.add(key);
+          let ok = true;
+          for (let t = 0.1; t < 0.9 && ok; t += 0.04) if (!dry(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) ok = false;
+          if (!ok) continue;
+          const rng = new Rng(hashSeed(w.state.seed ^ 0x40ad, a.id * 7919 + b.id));
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, d = Math.hypot(b.x - a.x, b.y - a.y);
+          const bend = rng.range(-0.12, 0.12) * d;
+          const cx = mx - ((b.y - a.y) / d) * bend, cy = my + ((b.x - a.x) / d) * bend;
+          c.beginPath(); c.moveTo(a.x, a.y); c.quadraticCurveTo(cx, cy, b.x, b.y); c.stroke();
+        }
+      }
+    }
+    c.setLineDash([]);
+    // battle scars: trampled earth, crossed blades, graves for the big ones
+    for (const m of w.state.battleMarks) {
+      const r = 18 + Math.sqrt(m.losses) * 1.6;
+      const g = c.createRadialGradient(m.x, m.y, 0, m.x, m.y, r);
+      g.addColorStop(0, 'rgba(95,62,38,0.30)'); g.addColorStop(0.6, 'rgba(95,62,38,0.14)'); g.addColorStop(1, 'rgba(95,62,38,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(m.x, m.y, r, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(58,42,28,0.75)'; c.lineWidth = Math.max(1, 1 / pxPerUnit);
+      const s2 = 7;
+      c.beginPath(); c.moveTo(m.x - s2, m.y + s2); c.lineTo(m.x + s2, m.y - s2); c.moveTo(m.x + s2, m.y + s2); c.lineTo(m.x - s2, m.y - s2);
+      c.moveTo(m.x - s2 * 0.8, m.y + s2 * 0.3); c.lineTo(m.x - s2 * 0.3, m.y + s2 * 0.8); c.moveTo(m.x + s2 * 0.8, m.y + s2 * 0.3); c.lineTo(m.x + s2 * 0.3, m.y + s2 * 0.8); c.stroke();
+      const graves = Math.min(7, Math.floor(m.losses / 250));
+      const rng = new Rng(hashSeed(w.state.seed ^ 0x6a7e, m.id));
+      c.lineWidth = Math.max(0.8, 0.8 / pxPerUnit);
+      for (let k = 0; k < graves; k++) {
+        const ang = rng.range(0, Math.PI * 2), rr = rng.range(r * 0.35, r * 0.8);
+        const x = m.x + Math.cos(ang) * rr, y = m.y + Math.sin(ang) * rr;
+        c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x, y + 3); c.moveTo(x - 2.2, y - 1.8); c.lineTo(x + 2.2, y - 1.8); c.stroke();
+      }
+    }
+  }
 
   /** Borders in world coordinates; `pxPerUnit` keeps line widths constant on screen-sized output. */
   private paintBorders(c: CanvasRenderingContext2D, pxPerUnit: number) {
@@ -64,8 +134,11 @@ export class Renderer {
   /** Terrain tiles + borders, cached per camera view; rebuilt on camera moves, border events, or while tiles load. */
   private drawStaticLayer() {
     const { ctx, camera: cam } = this;
-    const bordersChanged = this.borders.update(this.world) || this.bordersVersion !== this.world.state.influenceVersion;
-    this.bordersVersion = this.world.state.influenceVersion;
+    const st = this.world.state;
+    const lastMark = st.battleMarks.length ? st.battleMarks[st.battleMarks.length - 1].id : 0;
+    const groundKey = `${st.influenceVersion}|${st.settlements.length}|${lastMark}|${st.settlements.reduce((h, x) => (h * 31 + x.id + x.type.length) | 0, 0)}`;
+    const bordersChanged = this.borders.update(this.world) || this.groundKey !== groundKey;
+    this.groundKey = groundKey;
     if (bordersChanged) this.tiles.overlayVersion++;
     const W = cam.width, H = cam.height;
     const key = `${cam.x.toFixed(2)},${cam.y.toFixed(2)},${cam.zoom.toFixed(4)},${W},${H},${this.dpr}`;
@@ -78,8 +151,9 @@ export class Renderer {
       const tl = cam.toWorld({ x: 0, y: 0 }), br = cam.toWorld({ x: W, y: H });
       const res = this.tiles.draw(v, { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y }, (p) => cam.toScreen(p), cam.zoom * this.dpr, 14);
       this.viewComplete = res.complete;
-      if (!res.tiled) { // zoomed-out overview: borders drawn live on top
+      if (!res.tiled) { // zoomed-out overview: ground marks and borders drawn live on top
         v.setTransform(this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom, this.dpr * (W / 2 - cam.x * cam.zoom), this.dpr * (H / 2 - cam.y * cam.zoom));
+        this.paintGround(v, cam.zoom);
         this.paintBorders(v, cam.zoom);
       }
     }
@@ -245,10 +319,11 @@ export class Renderer {
       ctx.strokeStyle = `rgba(179,70,60,${a})`; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + size * 0.1, size * 0.75, size * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    const showName = this.camera.zoom > 0.35 || cap || s.type === 'city' || s.type === 'castle';
+    const fs = Math.round(Math.min(22, 13 * k));
+    const showName = fs >= 9 || ((cap || s.type === 'city' || s.type === 'castle') && fs >= 7) || selected;
     const g = garrisonSoldiers(world, s.id);
-    if (showName) { this.label(s.name, p.x, ly + 6, Math.round(11 + 2 * Math.min(1, k)), INK, true); ly += 14; }
-    if (g > 0 && (this.camera.zoom > 0.3 || selected)) this.label(`⚑ ${Math.round(g)}`, p.x, ly + 4, 10, hexToRgba(INK, 0.85));
+    if (showName) { this.label(s.name, p.x, ly + fs * 0.45, Math.max(9, fs), INK, true); ly += Math.max(9, fs) + 2; }
+    if (g > 0 && (fs >= 9 || selected)) this.label(`⚑ ${Math.round(g)}`, p.x, ly + 4, Math.max(9, Math.round(fs * 0.8)), hexToRgba(INK, 0.85));
   }
 
   drawArmy(a: Army, p: Vec, k: number, selected: boolean, time: number) {
@@ -264,10 +339,11 @@ export class Renderer {
     drawArmyMark(ctx, p.x, p.y - s * 0.15, s, color, a.soldiers, a.status === 'routing');
     if (a.general) { ctx.fillStyle = '#d6ad42'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(p.x + s * 0.5, p.y - s * 0.95, 3.2 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     const yb = p.y + s * 0.42;
-    this.label(`${Math.round(a.soldiers)}`, p.x, yb + 6, Math.round(12 + 2 * Math.min(1, k)), INK);
-    bar(ctx, p.x - 14 * k, yb + 14, 28 * k, 3, a.morale / 100, moraleColor(a.morale));
+    const fs = Math.max(9, Math.round(Math.min(20, 13 * k)));
+    this.label(`${Math.round(a.soldiers)}`, p.x, yb + fs * 0.5, fs, INK);
+    bar(ctx, p.x - Math.max(10, 14 * k), yb + fs + 3, Math.max(20, 28 * k), 3, a.morale / 100, moraleColor(a.morale));
     const low = supplyRatio(world, a) < world.data.balance.army.lowFoodWarning;
-    drawGrain(ctx, p.x + 14 * k + 6, yb + 15, 9, low);
+    drawGrain(ctx, p.x + Math.max(10, 14 * k) + 6, yb + fs + 4, Math.max(7, 9 * Math.min(1.3, k)), low);
     if (a.status === 'founding') {
       const f = a.foundProgress / world.data.balance.settlement.foundSeconds;
       ctx.strokeStyle = '#b5843a'; ctx.lineWidth = 3; ctx.lineCap = 'round';

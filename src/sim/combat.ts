@@ -141,6 +141,13 @@ export function battleRound(world: World, battle: Battle) {
 function endBattle(world: World, battle: Battle) {
   const i = world.state.battles.indexOf(battle);
   if (i >= 0) world.state.battles.splice(i, 1);
+  const losses = battle.lossesA + battle.lossesB;
+  const cfg = world.data.balance.battleMarks;
+  if (losses >= cfg.minLosses) {
+    const nations = [getArmy(world, battle.a)?.nation, getArmy(world, battle.b)?.nation].filter((n): n is number => n !== undefined);
+    world.state.battleMarks.push({ id: battle.id, x: battle.x, y: battle.y, tick: world.state.tick, losses: Math.round(losses), nations });
+    if (world.state.battleMarks.length > cfg.max) world.state.battleMarks.splice(0, world.state.battleMarks.length - cfg.max);
+  }
   for (const id of [battle.a, battle.b]) {
     const a = getArmy(world, id);
     if (a && a.battleId === battle.id) { a.battleId = null; if (a.status === 'battle') a.status = a.orders.length ? 'moving' : 'idle'; a.sortie = false; }

@@ -8,6 +8,7 @@ let stamp: Uint32Array | null = null;
 let closed: Uint32Array | null = null;
 let curStamp = 0;
 const heap = new MinHeap(4096);
+const HEURISTIC_WEIGHT = 1.2;
 
 function ensure(n: number) {
   if (!gScore || gScore.length !== n) {
@@ -39,9 +40,10 @@ export function astarCells(map: StaticMap, sx: number, sy: number, gx: number, g
   curStamp++;
   const g = gScore!, cf = came!, st = stamp!, cl = closed!;
   const start = sy * gw + sx, goal = gy * gw + gx;
+  // slightly weighted heuristic: near-optimal paths, far fewer expanded cells on a big map
   const h = (cx: number, cy: number) => {
     const dx = Math.abs(cx - gx), dy = Math.abs(cy - gy);
-    return (dx + dy) + (SQRT2 - 2) * Math.min(dx, dy);
+    return HEURISTIC_WEIGHT * ((dx + dy) + (SQRT2 - 2) * Math.min(dx, dy));
   };
   heap.clear();
   st[start] = curStamp; g[start] = 0; cf[start] = -1;

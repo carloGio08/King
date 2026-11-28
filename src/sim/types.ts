@@ -160,6 +160,8 @@ export interface GameState {
   influenceDirty: boolean;
   outcome: { winner: number | null; reason: string; tick: number } | null;
   popControl: { nation: number; since: number } | null;
+  /** Scars left on the land by past battles (kept for the map; oldest dropped). */
+  battleMarks: { id: number; x: number; y: number; tick: number; losses: number; nations: number[] }[];
   options: GameOptions;
 }
 

@@ -59,7 +59,7 @@ describe('economy', () => {
     runSeconds(w, 14.5);
     expect(w.state.armies.length).toBe(2);
     expect(w.state.armies.some((a) => Math.hypot(a.x - other.x, a.y - other.y) < 40)).toBe(true);
-    expect(w.state.armies[0].morale).toBe(80);
+    expect(w.state.armies[0].morale).toBeCloseTo(80, 0); // (+ slow morale gain at home)
     let ev = w.events.length;
     issue(w, { type: 'recruit', nation: 0, soldiers: 10, settlementId: vill.id });
     runSeconds(w, 0.2);

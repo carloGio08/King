@@ -3,6 +3,7 @@ import { blankWorld, town, refresh, army, runSeconds, runUntil } from './helpers
 import { startBattle, rout } from '../src/sim/combat';
 import { issue } from '../src/sim/world';
 import { effectiveForce } from '../src/sim/quality';
+import { territorySpeedMult } from '../src/sim/armies';
 
 /** Battles last 10–40 s (faster than the original 30–90 s target, by request). */
 describe('battle acceptance: 2:1', () => {
@@ -70,8 +71,8 @@ describe('rout and retreat', () => {
   it('routs toward the nearest refuge at least N cells from the fight, locked, +50% speed', () => {
     const w = blankWorld({ width: 1600, height: 800 });
     const near = town(w, 700, 400, 'village', 0, 100);  // 12.5 cells: too close
-    const good = town(w, 400, 400, 'village', 0, 100);  // 50 cells (≥ routMinRefugeDistCells)
-    expect(w.data.balance.combat.routMinRefugeDistCells).toBeLessThan(50);
+    const good = town(w, 250, 400, 'village', 0, 100);  // 67 cells (≥ routMinRefugeDistCells)
+    expect(w.data.balance.combat.routMinRefugeDistCells).toBeLessThan(67);
     const far = town(w, 100, 700, 'village', 0, 100);
     town(w, 1500, 400, 'city', 1, 500);
     refresh(w);
@@ -84,7 +85,7 @@ describe('rout and retreat', () => {
     const r = issueAndCheck(w, B.id);
     expect(r).toBe(false);
     const x0 = B.x, y0 = B.y; runSeconds(w, 2); const v = Math.hypot(B.x - x0, B.y - y0) / 2;
-    expect(v).toBeCloseTo(w.data.balance.army.speed * w.data.balance.combat.routSpeedMult, 0);
+    expect(v).toBeCloseTo(w.data.balance.army.speed * w.data.balance.combat.routSpeedMult * territorySpeedMult(w, B), 0);
     runUntil(w, () => B.status === 'garrison', 120);
     expect(B.garrisonOf).toBe(good.id);
     const m = B.morale; runSeconds(w, 20);

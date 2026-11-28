@@ -1,5 +1,5 @@
 import { findPath } from './pathfinding';
-import { nearestPassable } from './grid';
+import { lineOfSight, nearestPassable } from './grid';
 import { ownerAt } from './influence';
 import { canFoundAt, foundCamp } from './settlements';
 import {
@@ -36,11 +36,20 @@ export function armySpeed(world: World, a: Army): number {
   const t = trait(world, a);
   let s = b.army.speed * government(world, a.nation).armySpeed * (t ? t.speedMult : 1);
   if (a.status === 'routing') s *= b.combat.routSpeedMult;
+  s *= territorySpeedMult(world, a);
   const cx = Math.floor(a.x / world.map.cellSize), cy = Math.floor(a.y / world.map.cellSize);
   const bi = world.map.biome[cy * world.map.gw + cx];
   const biomeId = (['plain', 'forest', 'hill', 'steppe'] as const)[bi] ?? 'plain';
   s *= 1 + (world.data.biomes.biomes[biomeId]?.speedMult ?? 0);
   return s;
+}
+
+/** Faster on your own roads, slower through a rival's lands (neutral land: unchanged). */
+export function territorySpeedMult(world: World, a: { nation: number; x: number; y: number }): number {
+  const o = ownerAt(world, a.x, a.y);
+  if (o === a.nation) return world.data.balance.army.ownTerritorySpeedMult;
+  if (o >= 0) return world.data.balance.army.foreignTerritorySpeedMult;
+  return 1;
 }
 
 export function removeArmy(world: World, a: Army) {
@@ -69,14 +78,22 @@ export function giveOrders(world: World, a: Army, orders: Order[], queue: boolea
 /** Moves the army toward a goal along a smoothed A* path. Returns true on arrival. */
 export function moveToward(world: World, a: Army, goal: Vec, arrive: number, repathTolerance?: number): boolean {
   if (distance(a, goal) <= arrive) { a.path = null; a.pathGoal = null; return true; }
-  const tol = repathTolerance ?? world.map.cellSize;
-  if (!a.path || !a.pathGoal || distance(a.pathGoal, goal) > tol) {
-    const b = world.data.balance.army;
-    a.path = findPath(world.map, a, goal, world.cache.avoid ? { avoid: world.cache.avoid, penalty: b.avoidPenaltyPerCell, exemptCells: b.avoidSettlementCells + 1 } : undefined);
+  const b = world.data.balance.army;
+  let tol = repathTolerance ?? world.map.cellSize;
+  // chasing a moving target: re-plan only when it moved a meaningful share of the way, and not too often
+  if (repathTolerance !== undefined) tol = Math.max(tol, distance(a, goal) * b.repathDistanceShare);
+  const stale = !a.path || !a.pathGoal || distance(a.pathGoal, goal) > tol;
+  if (stale && (!a.path || repathTolerance === undefined || world.state.tick >= a.repathAt)) {
+    if (repathTolerance !== undefined) a.repathAt = world.state.tick + ticks(world, b.interceptRepathSeconds);
+    const d = distance(a, goal);
+    // open ground and close by: walk straight, no search needed
+    if (d <= cells(world, b.directPathCells) && lineOfSight(world.map, a.x, a.y, goal.x, goal.y)) a.path = [{ x: a.x, y: a.y }, { x: goal.x, y: goal.y }];
+    else a.path = findPath(world.map, a, goal, world.cache.avoid ? { avoid: world.cache.avoid, penalty: b.avoidPenaltyPerCell, exemptCells: b.avoidSettlementCells + 1 } : undefined);
     a.pathIndex = 1;
     a.pathGoal = { x: goal.x, y: goal.y };
     if (!a.path) { a.pathGoal = null; return true; }
   }
+  if (!a.path) return true;
   let remaining = armySpeed(world, a) * dt(world);
   const path = a.path;
   while (remaining > 0 && a.pathIndex < path.length) {
@@ -325,8 +342,12 @@ function tickSupplies(world: World, a: Army) {
     let r = b.refugeMoraleRecoveryPerSecond * (t ? t.moraleRecoveryMult : 1);
     if (garrison.type === 'city' && n.res.food > 0) r *= b.cityFedRecoveryMult;
     a.morale = Math.min(b.maxMorale, a.morale + r * step);
-  } else if (a.status !== 'battle' && a.status !== 'routing' && b.fieldMoraleRecoveryPerSecond > 0) {
-    a.morale = Math.min(b.maxMorale, a.morale + b.fieldMoraleRecoveryPerSecond * (t ? t.moraleRecoveryMult : 1) * step);
+  } else if (a.status !== 'battle' && a.status !== 'routing') {
+    // at home morale slowly rises; deep in a rival's land it slowly drains
+    const o = ownerAt(world, a.x, a.y);
+    if (o === a.nation && a.morale < b.ownTerritoryMoraleCap) a.morale = Math.min(b.ownTerritoryMoraleCap, a.morale + b.ownTerritoryMoralePerSecond * (t ? t.moraleRecoveryMult : 1) * step);
+    else if (o >= 0 && o !== a.nation && a.morale > b.foreignTerritoryMoraleFloor) a.morale = Math.max(b.foreignTerritoryMoraleFloor, a.morale - b.foreignTerritoryMoralePerSecond * step);
+    if (b.fieldMoraleRecoveryPerSecond > 0) a.morale = Math.min(b.maxMorale, a.morale + b.fieldMoraleRecoveryPerSecond * (t ? t.moraleRecoveryMult : 1) * step);
   }
 }
 

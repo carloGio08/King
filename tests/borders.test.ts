@@ -10,7 +10,7 @@ describe('borders', () => {
     const w = blankWorld({ width: 800, height: 480 });
     town(w, 200, 240, 'village', 0, 100); refresh(w);
     const before = ownedCount(w, 0);
-    const a = army(w, 0, 400, 240, 100);
+    const a = army(w, 0, 200 + (w.data.balance.settlement.minSpacingCells + 2) * 8, 240, 100);
     issue(w, { type: 'found', nation: 0, armyId: a.id });
     runSeconds(w, 21);
     const camp = w.state.settlements.find((s) => s.type === 'camp');

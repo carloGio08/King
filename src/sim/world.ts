@@ -16,7 +16,7 @@ import { applyCommand, type CommandResult } from '../commands/apply';
 import type { Command } from '../commands/types';
 import type { Difficulty, GameState, Nation, NationKind, Personality, StaticMap, Vec, World } from './types';
 
-export const STATE_VERSION = 5; // bump when map generation or state shape changes (old saves are discarded)
+export const STATE_VERSION = 6; // bump when map generation or state shape changes (old saves are discarded)
 
 export interface WorldOptions {
   seed: number;
@@ -35,7 +35,7 @@ function freshState(seed: number, opts: WorldOptions): GameState {
   return {
     version: STATE_VERSION, seed, tick: 0, rng: hashSeed(seed, 99), nextId: 1,
     nations: [], settlements: [], armies: [], battles: [], sieges: [], commandQueue: [],
-    influenceVersion: 0, influenceDirty: true, outcome: null, popControl: null,
+    influenceVersion: 0, influenceDirty: true, outcome: null, popControl: null, battleMarks: [],
     options: { aiEnabled: opts.aiEnabled ?? true, difficulty: opts.difficulty ?? 'normal', playerNation: 0 },
   };
 }

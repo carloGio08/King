@@ -124,7 +124,7 @@ export class App {
   selectedSettlement(): Settlement | undefined { return this.selection?.kind === 'settlement' ? getSettlement(this.world, this.selection.id) : undefined; }
 
   hitArmy(screen: Vec): Army | undefined {
-    let best: Army | undefined, bd = 26;
+    let best: Army | undefined, bd = Math.max(26, 20 * this.renderer.iconScale());
     for (const a of this.world.state.armies) {
       if (a.status === 'garrison') continue;
       const p = this.renderer.armyScreen(a, 1);
@@ -134,7 +134,7 @@ export class App {
     return best;
   }
   hitSettlement(screen: Vec): Settlement | undefined {
-    let best: Settlement | undefined, bd = 28;
+    let best: Settlement | undefined, bd = Math.max(28, 26 * this.renderer.iconScale());
     for (const s of this.world.state.settlements) {
       const p = this.renderer.camera.toScreen(s);
       const d = Math.hypot(p.x - screen.x, p.y - screen.y);
