@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankWorld, town, refresh, army, runSeconds } from './helpers';
+import { blankWorld, town, refresh, army, runSeconds, runUntil } from './helpers';
 import { issue } from '../src/sim/world';
 import { mergeInto, splitArmy } from '../src/sim/armies';
 
@@ -90,5 +90,27 @@ describe('movement and orders', () => {
     const prey = army(w, 0, 950, 300, 50); prey.posture = 'defensive';
     runSeconds(w, 3);
     expect(w.state.battles.some((b) => b.a === hunter.id || b.b === hunter.id) || hunter.orders[0]?.kind === 'attack').toBe(true);
+  });
+});
+
+describe('paths avoid settlements', () => {
+  it('a march between two points goes around a town in the way', () => {
+    const w = blankWorld({ width: 1200, height: 800 });
+    const t = town(w, 600, 400, 'village', 1, 100); refresh(w);
+    const a = army(w, 0, 200, 400, 100);
+    issue(w, { type: 'move', nation: 0, armyId: a.id, x: 1000, y: 400 });
+    runSeconds(w, 0.2);
+    const r = w.data.balance.army.avoidSettlementCells * w.map.cellSize;
+    let closest = Infinity;
+    for (let i = 0; i < 600 && a.orders.length; i++) { runSeconds(w, 0.1); closest = Math.min(closest, Math.hypot(a.x - t.x, a.y - t.y)); }
+    expect(closest).toBeGreaterThan(r * 0.8);
+    expect(Math.abs(a.x - 1000)).toBeLessThan(1);
+  });
+  it('a siege order still reaches the target town', () => {
+    const w = blankWorld({ width: 1200, height: 800 });
+    const t = town(w, 600, 400, 'village', 1, 100); refresh(w);
+    const a = army(w, 0, 200, 400, 1000);
+    issue(w, { type: 'siege', nation: 0, armyId: a.id, settlementId: t.id, mode: 'blockade' });
+    expect(runUntil(w, () => a.status === 'sieging', 60)).toBeLessThan(60);
   });
 });

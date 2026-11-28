@@ -41,7 +41,14 @@
     "biomeWarp": 380,
     "biomeWarpScale": 0.0006,
     "biomeBlend": 0.035,
-    "siteTries": 60000
+    "siteTries": 60000,
+    "lakes": 8,
+    "lakeRadiusMin": 70,
+    "lakeRadiusMax": 210,
+    "lakePassClearance": 160,
+    "lakeMaxStretch": 1.8,
+    "lakeNoiseScale": 0.012,
+    "lakeShapeNoise": 0.9
   },
   "scenario": {
     "aiNations": 3,
@@ -99,7 +106,12 @@
     "combine": "max",
     "growSeconds": 10,
     "growStepSeconds": 1,
-    "closingCells": 16
+    "closingCells": 16,
+    "holeMaxCells": 4000,
+    "populationRadiusMin": 0.7,
+    "populationSteps": 10,
+    "populationCheckSeconds": 2,
+    "holeMinOwnBorder": 0.6
   },
   "settlement": {
     "foundSeconds": 20,
@@ -192,7 +204,9 @@
     "levySpawnOffsetCells": 1.5,
     "splitOffsetCells": 0.75,
     "pursueArriveCells": 1,
-    "levySoldiersUnit": 100
+    "levySoldiersUnit": 100,
+    "avoidSettlementCells": 6,
+    "avoidPenaltyPerCell": 4
   },
   "quality": {
     "moraleMin": 0.6,

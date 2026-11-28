@@ -21,7 +21,18 @@ const DIRS: [number, number, number][] = [
 ];
 
 /** A* over the navigation grid (8-connected, no corner cutting). Returns cell indices or null. */
-export function astarCells(map: StaticMap, sx: number, sy: number, gx: number, gy: number): number[] | null {
+export interface AvoidOptions { avoid: Uint8Array; penalty: number; exemptCells: number }
+
+/** Is cell (cx, cy) a penalised "near a settlement" cell, given the start/goal exemption? */
+function avoided(o: AvoidOptions | undefined, i: number, cx: number, cy: number, sx: number, sy: number, gx: number, gy: number): boolean {
+  if (!o || o.avoid[i] !== 1) return false;
+  const e = o.exemptCells;
+  if (Math.abs(cx - gx) <= e && Math.abs(cy - gy) <= e) return false;
+  if (Math.abs(cx - sx) <= e && Math.abs(cy - sy) <= e) return false;
+  return true;
+}
+
+export function astarCells(map: StaticMap, sx: number, sy: number, gx: number, gy: number, avoid?: AvoidOptions): number[] | null {
   const { gw, gh } = map;
   if (!passableCell(map, sx, sy) || !passableCell(map, gx, gy)) return null;
   ensure(gw * gh);
@@ -47,7 +58,7 @@ export function astarCells(map: StaticMap, sx: number, sy: number, gx: number, g
       if (dx !== 0 && dy !== 0 && (!passableCell(map, cx + dx, cy) || !passableCell(map, cx, cy + dy))) continue;
       const n = ny * gw + nx;
       if (cl[n] === curStamp) continue;
-      const ng = g[c] + cost;
+      const ng = g[c] + cost + (avoided(avoid, n, nx, ny, sx, sy, gx, gy) ? avoid!.penalty * cost : 0);
       if (st[n] !== curStamp || ng < g[n]) {
         st[n] = curStamp; g[n] = ng; cf[n] = c;
         heap.push(n, ng + h(nx, ny));
@@ -62,10 +73,11 @@ export function astarCells(map: StaticMap, sx: number, sy: number, gx: number, g
 }
 
 /** Full world-space path with string-pulling smoothing. First point is the start. */
-export function findPath(map: StaticMap, from: Vec, to: Vec): Vec[] | null {
+export function findPath(map: StaticMap, from: Vec, to: Vec, avoid?: AvoidOptions): Vec[] | null {
   const start = passableCell(map, cellOf(map, from.x), cellOf(map, from.y)) ? from : nearestPassable(map, from.x, from.y);
   const goal = passableCell(map, cellOf(map, to.x), cellOf(map, to.y)) ? to : nearestPassable(map, to.x, to.y);
-  const cells = astarCells(map, cellOf(map, start.x), cellOf(map, start.y), cellOf(map, goal.x), cellOf(map, goal.y));
+  const sx = cellOf(map, start.x), sy = cellOf(map, start.y), gx = cellOf(map, goal.x), gy = cellOf(map, goal.y);
+  const cells = astarCells(map, sx, sy, gx, gy, avoid);
   if (!cells) return null;
   const cs = map.cellSize;
   const pts: Vec[] = [{ x: start.x, y: start.y }];
@@ -74,16 +86,28 @@ export function findPath(map: StaticMap, from: Vec, to: Vec): Vec[] | null {
     pts.push({ x: (cx + 0.5) * cs, y: (cy + 0.5) * cs });
   }
   pts.push({ x: goal.x, y: goal.y });
-  return smoothPath(map, pts);
+  // string pulling must not cut back through the zones the path went around
+  const ok = avoid ? (x0: number, y0: number, x1: number, y1: number) => {
+    if (!lineOfSight(map, x0, y0, x1, y1)) return false;
+    const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (map.cellSize * 0.5));
+    for (let k = 1; k < steps; k++) {
+      const x = x0 + ((x1 - x0) * k) / steps, y = y0 + ((y1 - y0) * k) / steps;
+      const cx = cellOf(map, x), cy = cellOf(map, y);
+      if (avoided(avoid, cy * map.gw + cx, cx, cy, sx, sy, gx, gy)) return false;
+    }
+    return true;
+  } : undefined;
+  return smoothPath(map, pts, ok);
 }
 
-export function smoothPath(map: StaticMap, pts: Vec[]): Vec[] {
+export function smoothPath(map: StaticMap, pts: Vec[], visible?: (x0: number, y0: number, x1: number, y1: number) => boolean): Vec[] {
   if (pts.length <= 2) return pts;
+  const vis = visible ?? ((x0: number, y0: number, x1: number, y1: number) => lineOfSight(map, x0, y0, x1, y1));
   const out: Vec[] = [pts[0]];
   let i = 0;
   while (i < pts.length - 1) {
     let j = pts.length - 1;
-    while (j > i + 1 && !lineOfSight(map, pts[i].x, pts[i].y, pts[j].x, pts[j].y)) j--;
+    while (j > i + 1 && !vis(pts[i].x, pts[i].y, pts[j].x, pts[j].y)) j--;
     out.push(pts[j]);
     i = j;
   }

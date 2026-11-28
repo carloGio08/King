@@ -47,9 +47,19 @@ export function emitsInfluence(world: World, s: Settlement): boolean {
   return world.data.settlementTypes[s.type].emitsInfluence;
 }
 
+/** Population step (0..steps) used for the influence radius; changes only trigger a recompute when it crosses a step. */
+export function populationStep(world: World, s: Settlement): number {
+  const max = world.data.settlementTypes[s.type].popMax;
+  const steps = world.data.balance.influence.populationSteps;
+  return max > 0 ? Math.min(steps, Math.floor((s.population / max) * steps)) : steps;
+}
+
 export function targetRadius(world: World, s: Settlement): number {
   if (!emitsInfluence(world, s)) return 0;
-  return (world.data.balance.influence.radius as Record<string, number>)[s.type] ?? 0;
+  const base = (world.data.balance.influence.radius as Record<string, number>)[s.type] ?? 0;
+  const inf = world.data.balance.influence;
+  const f = inf.populationRadiusMin + (1 - inf.populationRadiusMin) * ((s.radiusStep ?? inf.populationSteps) / inf.populationSteps);
+  return base * f;
 }
 
 /** Radius currently in effect, honouring the growth animation (quantised to animation steps). */
@@ -120,6 +130,7 @@ export function recomputeInfluence(world: World) {
     }
   }
   closeTerritories(world, owner, data.balance.influence.closingCells);
+  rebuildAvoidMap(world);
   cache.owner = owner;
   cache.ownerValue = best;
   state.influenceVersion++;
@@ -139,6 +150,14 @@ export function startInfluenceGrowth(world: World, s: Settlement, fromR: number)
 /** Called each tick: advances border animations (recompute only on animation steps). */
 export function updateInfluenceAnimations(world: World) {
   const t = world.state.tick;
+  // territories breathe with population: a settlement crossing a population step re-projects its influence
+  if (t % (world.data.balance.time.tickHz * world.data.balance.influence.populationCheckSeconds) === 0) {
+    for (const s of world.state.settlements) {
+      if (!emitsInfluence(world, s)) continue;
+      const step = populationStep(world, s);
+      if (step !== s.radiusStep) { s.radiusStep = step; world.state.influenceDirty = true; }
+    }
+  }
   const step = world.data.balance.influence.growStepSeconds * world.data.balance.time.tickHz;
   for (const s of world.state.settlements) {
     const a = s.influenceAnim;
@@ -155,14 +174,15 @@ export function ownerAt(world: World, x: number, y: number): number {
 }
 
 /**
- * Morphological closing of each nation's territory (dilate by k through free passable cells, then erode by k):
- * fills the free land between a nation's own areas, so a kingdom grows as one continuous region instead of
- * separate circles. Only unowned cells are added; foreign territory counts as "outside", so the fill stops at
- * other borders. Mountains block the dilation (influence never crosses them).
+ * Kingdom shape: morphological closing of each nation's territory (round structuring element), then hole filling.
+ * - dilation: octile geodesic distance from the nation's cells through free passable land, up to k;
+ * - erosion: chamfer (≈ Euclidean) distance to land outside the dilated set, cells closer than k are dropped;
+ * - holes: free pockets fully enclosed by the nation (plus lakes, mountains, map edge) become the nation's.
+ * Only unowned cells are ever added; foreign territory always stops the fill.
  */
 export function closeTerritories(world: World, owner: Int16Array, k: number) {
-  if (k <= 0) return;
   const { gw, gh, passable } = world.map;
+  const maxHole = world.data.balance.influence.holeMaxCells;
   const nations = new Map<number, [number, number, number, number]>();
   for (let i = 0; i < owner.length; i++) {
     const n = owner[i]; if (n < 0) continue;
@@ -172,52 +192,119 @@ export function closeTerritories(world: World, owner: Int16Array, k: number) {
     else { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
   }
   const pad = 2 * k + 2;
+  const D1 = 1, D2 = Math.SQRT2;
   for (const n of [...nations.keys()].sort((a, b) => a - b)) {
     const [bx0, by0, bx1, by1] = nations.get(n)!;
     const x0 = Math.max(0, bx0 - pad), y0 = Math.max(0, by0 - pad), x1 = Math.min(gw - 1, bx1 + pad), y1 = Math.min(gh - 1, by1 + pad);
     const w = x1 - x0 + 1, h = y1 - y0 + 1, N = w * h;
-    const gi = (lx: number, ly: number) => (ly + y0) * gw + (lx + x0);
-    // 1. dilation: Chebyshev BFS from the nation's cells through free passable cells, up to k
-    const dil = new Int16Array(N).fill(-1);
-    const q = new Int32Array(N); let qh = 0, qt = 0;
-    for (let ly = 0; ly < h; ly++) for (let lx = 0; lx < w; lx++) if (owner[gi(lx, ly)] === n) { dil[ly * w + lx] = 0; q[qt++] = ly * w + lx; }
-    while (qh < qt) {
-      const c = q[qh++], cx = c % w, cy = (c - cx) / w;
-      if (dil[c] >= k) continue;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const li = ny * w + nx;
-        if (dil[li] !== -1) continue;
-        const g = gi(nx, ny);
-        if (passable[g] !== 1 || owner[g] !== -1) continue;
-        dil[li] = dil[c] + 1; q[qt++] = li;
+    const gi = (li: number) => { const lx = li % w; return ((li - lx) / w + y0) * gw + lx + x0; };
+    const free = (li: number) => { const g = gi(li); return passable[g] === 1 && owner[g] === -1; };
+    if (k > 0) {
+      // 1. dilation (geodesic, octile)
+      if (!dilBuf || dilBuf.length < N) { dilBuf = new Float32Array(N); eroBuf = new Float32Array(N); }
+      const dil = dilBuf.subarray(0, N).fill(Infinity);
+      heap.clear();
+      for (let li = 0; li < N; li++) {
+        if (owner[gi(li)] !== n) continue;
+        dil[li] = 0;
+        // only border cells next to free land can grow
+        const lx = li % w, ly = (li - lx) / w;
+        if ((lx > 0 && free(li - 1)) || (lx < w - 1 && free(li + 1)) || (ly > 0 && free(li - w)) || (ly < h - 1 && free(li + w))) heap.push(li, 0);
       }
-    }
-    // 2. erosion: distance from passable cells outside the dilated set (mountains and map edges are neutral)
-    const ero = new Int16Array(N).fill(-1);
-    qh = 0; qt = 0;
-    for (let li = 0; li < N; li++) {
-      const lx = li % w, ly = (li - lx) / w;
-      const edgeOfBox = (lx === 0 && x0 > 0) || (ly === 0 && y0 > 0) || (lx === w - 1 && x1 < gw - 1) || (ly === h - 1 && y1 < gh - 1);
-      if ((dil[li] === -1 && passable[gi(lx, ly)] === 1) || (edgeOfBox && dil[li] === -1)) { ero[li] = 0; q[qt++] = li; }
-    }
-    while (qh < qt) {
-      const c = q[qh++], cx = c % w, cy = (c - cx) / w;
-      if (ero[c] >= k) continue;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const li = ny * w + nx;
-        if (ero[li] !== -1) continue;
-        ero[li] = ero[c] + 1; q[qt++] = li;
+      while (heap.size > 0) {
+        const pr = heap.peekPriority(), c = heap.pop();
+        if (pr > dil[c]) continue;
+        const cx = c % w, cy = (c - cx) / w;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const li = ny * w + nx;
+          const nd = dil[c] + (dx && dy ? D2 : D1);
+          if (nd > k || nd >= dil[li] || !free(li)) continue;
+          dil[li] = nd; heap.push(li, nd);
+        }
       }
-    }
-    for (let li = 0; li < N; li++) {
-      if (dil[li] <= 0) continue; // not reached, or already the nation's own cell
-      if (ero[li] !== -1 && ero[li] <= k) continue; // too close to the outside: not enclosed
-      const g = gi(li % w, (li - (li % w)) / w);
-      if (owner[g] === -1) owner[g] = n;
+      // 2. erosion: two-pass chamfer distance to passable land outside the dilated set (lakes, mountains, map edge are neutral)
+      const ero = eroBuf!.subarray(0, N);
+      for (let li = 0; li < N; li++) {
+        const lx = li % w, ly = (li - lx) / w;
+        const outsideBox = (lx === 0 && x0 > 0) || (ly === 0 && y0 > 0) || (lx === w - 1 && x1 < gw - 1) || (ly === h - 1 && y1 < gh - 1);
+        ero[li] = (dil[li] === Infinity && (passable[gi(li)] === 1 || outsideBox)) ? 0 : Infinity;
+      }
+      for (let ly = 0; ly < h; ly++) for (let lx = 0; lx < w; lx++) {
+        const li = ly * w + lx; let v = ero[li];
+        if (lx > 0) v = Math.min(v, ero[li - 1] + D1);
+        if (ly > 0) { v = Math.min(v, ero[li - w] + D1); if (lx > 0) v = Math.min(v, ero[li - w - 1] + D2); if (lx < w - 1) v = Math.min(v, ero[li - w + 1] + D2); }
+        ero[li] = v;
+      }
+      for (let ly = h - 1; ly >= 0; ly--) for (let lx = w - 1; lx >= 0; lx--) {
+        const li = ly * w + lx; let v = ero[li];
+        if (lx < w - 1) v = Math.min(v, ero[li + 1] + D1);
+        if (ly < h - 1) { v = Math.min(v, ero[li + w] + D1); if (lx < w - 1) v = Math.min(v, ero[li + w + 1] + D2); if (lx > 0) v = Math.min(v, ero[li + w - 1] + D2); }
+        ero[li] = v;
+      }
+      for (let li = 0; li < N; li++) if (dil[li] > 0 && dil[li] !== Infinity && ero[li] > k && free(li)) owner[gi(li)] = n;
     }
   }
+  if (maxHole > 0) fillHoles(world, owner, maxHole);
+}
+
+/**
+ * One labelling pass over free land: a free region whose only neighbouring nation is n (other borders are
+ * lakes, mountains or the map edge) and that is small enough becomes n's.
+ */
+let dilBuf: Float32Array | null = null, eroBuf: Float32Array | null = null;
+let holeLabels: Int32Array | null = null, holeQueue: Int32Array | null = null;
+export function fillHoles(world: World, owner: Int16Array, maxHole: number) {
+  const { gw, gh, passable } = world.map;
+  const N = gw * gh;
+  if (!holeLabels || holeLabels.length !== N) { holeLabels = new Int32Array(N); holeQueue = new Int32Array(N); }
+  const lab = holeLabels.fill(-1), q = holeQueue!;
+  let comp = 0;
+  for (let s0 = 0; s0 < N; s0++) {
+    if (lab[s0] !== -1 || passable[s0] !== 1 || owner[s0] !== -1) continue;
+    let qh = 0, qt = 0, nb = -1, mixed = false, ownEdge = 0, neutralEdge = 0;
+    q[qt++] = s0; lab[s0] = comp;
+    while (qh < qt) {
+      const c = q[qh++], cx = c % gw, cy = (c - cx) / gw;
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + (d === 0 ? 1 : d === 1 ? -1 : 0), ny = cy + (d === 2 ? 1 : d === 3 ? -1 : 0);
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) { neutralEdge++; continue; }
+        const li = ny * gw + nx;
+        if (passable[li] !== 1) { neutralEdge++; continue; }
+        const o = owner[li];
+        if (o !== -1) { if (nb === -1) nb = o; else if (nb !== o) mixed = true; ownEdge++; continue; }
+        if (lab[li] !== -1) continue;
+        lab[li] = comp; q[qt++] = li;
+      }
+    }
+    const enclosed = ownEdge / Math.max(1, ownEdge + neutralEdge) >= world.data.balance.influence.holeMinOwnBorder;
+    if (!mixed && nb >= 0 && qt <= maxHole && enclosed) for (let t = 0; t < qt; t++) owner[q[t]] = nb;
+    comp++;
+  }
+}
+
+/** Cells near settlements, avoided by marching armies (unless the settlement is their start or goal). */
+export function rebuildAvoidMap(world: World) {
+  const { map, cache, data } = world;
+  const r = data.balance.army.avoidSettlementCells;
+  const avoid = cache.avoid && cache.avoid.length === map.gw * map.gh ? cache.avoid.fill(0) : new Uint8Array(map.gw * map.gh);
+  for (const s of world.state.settlements) {
+    if (s.type === 'ruin') continue;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy > r * r) continue;
+      const cx = s.cx + dx, cy = s.cy + dy;
+      if (cx < 0 || cy < 0 || cx >= map.gw || cy >= map.gh) continue;
+      avoid[cy * map.gw + cx] = 1;
+    }
+  }
+  cache.avoid = avoid;
+}
+
+/** Cheap signature of the settlement layout; the avoid map is rebuilt whenever it changes. */
+export function settlementSignature(world: World): number {
+  let h = world.state.settlements.length;
+  for (const s of world.state.settlements) h = (Math.imul(h, 31) + s.id * 7 + (s.type === 'ruin' ? 1 : 2)) | 0;
+  return h;
 }

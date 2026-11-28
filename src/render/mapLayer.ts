@@ -3,6 +3,7 @@ import type { GameData } from '../sim/data';
 import { Rng, hashSeed } from '../sim/rng';
 import { biomeField, biomeWeights } from '../sim/mapgen';
 import { BIOME_TINT, INK, PAPER, RIVER, hexToRgba } from './palette';
+import { extractContours } from '../sim/contours';
 
 /** Presentation constants for the static terrain painter. */
 const FIELD_RES = 6;          // world units per pixel of the soft colour field
@@ -41,7 +42,7 @@ function blur(src: Float32Array, w: number, h: number, r: number, passes: number
 function mountainDepth(map: StaticMap): Int32Array {
   const n = map.gw * map.gh, d = new Int32Array(n).fill(-1), q = new Int32Array(n);
   let qh = 0, qt = 0;
-  for (let i = 0; i < n; i++) if (map.passable[i] === 1) { d[i] = 0; q[qt++] = i; }
+  for (let i = 0; i < n; i++) if (map.passable[i] === 1 || map.water[i] === 1) { d[i] = 0; q[qt++] = i; }
   while (qh < qt) {
     const c = q[qh++], cx = c % map.gw, cy = (c - cx) / map.gw;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -53,6 +54,8 @@ function mountainDepth(map: StaticMap): Int32Array {
   }
   return d;
 }
+
+const WATER = '#93b1bd';
 
 interface Peak { x: number; y: number; s: number; tip: number }
 
@@ -66,6 +69,8 @@ export class MapPainter {
   private peakBuckets = new Map<number, Peak[]>();
   private stains: { x: number; y: number; r: number; a: number }[] = [];
   private fieldFn: (x: number, y: number) => { e: number; m: number };
+  private lakes: Path2D | null = null;
+  private lakeBoxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
   private static BUCKET = 256;
 
   constructor(private map: StaticMap, private seed: number, private data: GameData) {
@@ -83,7 +88,8 @@ export class MapPainter {
       G[i] = w[0] * tints[0][1] + w[1] * tints[1][1] + w[2] * tints[2][1] + w[3] * tints[3][1] + tone;
       B[i] = w[0] * tints[0][2] + w[1] * tints[1][2] + w[2] * tints[2][2] + w[3] * tints[3][2] + tone * 0.7;
       const cx = Math.min(map.gw - 1, Math.floor(wx / cs)), cy = Math.min(map.gh - 1, Math.floor(wy / cs));
-      M[i] = map.passable[cy * map.gw + cx] === 0 ? 1 : 0;
+      const ci = cy * map.gw + cx;
+      M[i] = map.passable[ci] === 0 && map.water[ci] === 0 ? 1 : 0;
     }
     const shadow = blur(M, fw, fh, 2, 3);
     const img = new ImageData(fw, fh);
@@ -109,6 +115,19 @@ export class MapPainter {
     for (const p of this.peaks) {
       const k = Math.floor(p.y / B2) * bw + Math.floor(p.x / B2);
       (this.peakBuckets.get(k) ?? this.peakBuckets.set(k, []).get(k)!).push(p);
+    }
+    // lake outlines, smoothed like the borders
+    const wm = new Int16Array(map.gw * map.gh);
+    for (let i = 0; i < wm.length; i++) wm[i] = map.water[i] === 1 ? 1 : -1;
+    const loops = extractContours(wm, map.gw, map.gh, cs, 1, 3);
+    if (loops.length) {
+      this.lakes = new Path2D();
+      for (const l of loops) {
+        this.lakes.moveTo(l[0].x, l[0].y); for (let i = 1; i < l.length; i++) this.lakes.lineTo(l[i].x, l[i].y); this.lakes.closePath();
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const p of l) { if (p.x < x0) x0 = p.x; if (p.y < y0) y0 = p.y; if (p.x > x1) x1 = p.x; if (p.y > y1) y1 = p.y; }
+        this.lakeBoxes.push({ x0, y0, x1, y1 });
+      }
     }
     const sr = new Rng(hashSeed(seed, 0x57a1));
     const nStains = Math.round((map.width * map.height) / 90000);
@@ -189,6 +208,27 @@ export class MapPainter {
       ctx.strokeStyle = hexToRgba(RIVER, 0.22); ctx.lineWidth = 10; ctx.beginPath(); smoothCurve(ctx, rv.points); ctx.stroke();
       ctx.strokeStyle = RIVER; ctx.lineWidth = Math.max(3, 1.6 / scale); ctx.beginPath(); smoothCurve(ctx, rv.points); ctx.stroke();
       if (detailed) { ctx.strokeStyle = hexToRgba(INK, 0.45); ctx.lineWidth = 0.7; ctx.beginPath(); smoothCurve(ctx, rv.points.map((p) => ({ x: p.x + 2.4, y: p.y + 1.6 }))); ctx.stroke(); }
+    }
+    // lakes: shallow sandy rim, water, ink shoreline, ripples
+    if (this.lakes && this.lakeBoxes.some((b) => b.x1 > x0 - M && b.x0 < x0 + w + M && b.y1 > y0 - M && b.y0 < y0 + h + M)) {
+      const L = this.lakes;
+      ctx.strokeStyle = 'rgba(120,140,150,0.25)'; ctx.lineWidth = 9; ctx.stroke(L);
+      ctx.fillStyle = WATER; ctx.fill(L);
+      ctx.save(); ctx.clip(L);
+      ctx.strokeStyle = 'rgba(234,222,190,0.55)'; ctx.lineWidth = 14; ctx.stroke(L);
+      if (detailed) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.9;
+        for (let j = Math.floor(y0 / 26); j <= Math.ceil((y0 + h) / 26); j++) for (let i = Math.floor(x0 / 30); i <= Math.ceil((x0 + w) / 30); i++) {
+          const r = new Rng(hashSeed(this.seed ^ 0x1a4e, i * 48611 + j * 96769));
+          const px = i * 30 + r.range(0, 22), py = j * 26 + r.range(0, 18);
+          const cx = Math.floor(px / cs), cy = Math.floor(py / cs);
+          if (cx < 1 || cy < 1 || cx >= map.gw - 1 || cy >= map.gh - 1) continue;
+          if (map.water[cy * map.gw + cx] !== 1 || map.water[cy * map.gw + cx + 1] !== 1 || map.water[cy * map.gw + cx - 1] !== 1) continue;
+          ctx.beginPath(); ctx.moveTo(px - 6, py); ctx.quadraticCurveTo(px - 3, py - 2.2, px, py); ctx.quadraticCurveTo(px + 3, py + 2.2, px + 6, py); ctx.stroke();
+        }
+      }
+      ctx.restore();
+      ctx.strokeStyle = hexToRgba(INK, 0.85); ctx.lineWidth = Math.max(1.2, 0.9 / scale); ctx.stroke(L);
     }
     // mountains, back to front
     const B2 = MapPainter.BUCKET, bwid = Math.ceil(map.width / B2);

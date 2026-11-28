@@ -16,6 +16,7 @@ export function createEmptyMap(width: number, height: number, cellSize: number):
     nearRiver: new Uint8Array(n),
     rivers: [], ridges: [], passes: [], sites: [],
     zones: new Int16Array(n),
+    water: new Uint8Array(n), lakes: [],
   };
 }
 
@@ -233,17 +234,65 @@ export function generateMap(seed: number, data: GameData): StaticMap {
     map.ridges.push(line);
   }
 
+  // --- lakes: organic noise-distorted blobs of impassable water, away from passes
+  const lakeNoise = new ValueNoise(hashSeed(seed, 8));
+  for (let l = 0, tries = 0; l < cfg.lakes && tries < cfg.lakes * 40; tries++) {
+    const r = rng.range(cfg.lakeRadiusMin, cfg.lakeRadiusMax);
+    const c = { x: rng.range(W * 0.06 + r, W * 0.94 - r), y: rng.range(H * 0.06 + r, H * 0.94 - r) };
+    if (map.passes.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < r + cfg.lakePassClearance)) continue;
+    if (map.lakes.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < r + cfg.lakeRadiusMax)) continue;
+    const ang = rng.range(0, Math.PI), stretch = rng.range(1, cfg.lakeMaxStretch);
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const ext = r * stretch * 1.6;
+    for (let cy = Math.max(0, Math.floor((c.y - ext) / cs)); cy <= Math.min(map.gh - 1, Math.floor((c.y + ext) / cs)); cy++)
+      for (let cx = Math.max(0, Math.floor((c.x - ext) / cs)); cx <= Math.min(map.gw - 1, Math.floor((c.x + ext) / cs)); cx++) {
+        const x = (cx + 0.5) * cs - c.x, y = (cy + 0.5) * cs - c.y;
+        const u = (x * ca + y * sa) / stretch, v = -x * sa + y * ca;
+        const d = Math.hypot(u, v) / r;
+        const n = lakeNoise.fbm(((cx + 0.5) * cs) * cfg.lakeNoiseScale, ((cy + 0.5) * cs) * cfg.lakeNoiseScale, 3);
+        if (d < 1 + (n - 0.5) * cfg.lakeShapeNoise) { const i = cy * map.gw + cx; map.passable[i] = 0; map.water[i] = 1; }
+      }
+    map.lakes.push(c);
+    l++;
+  }
+  // smooth shorelines (majority filter) so lakes have no single-cell jaggies
+  for (let pass = 0; pass < 2; pass++) {
+    const next = map.water.slice();
+    for (let cy = 1; cy < map.gh - 1; cy++) for (let cx = 1; cx < map.gw - 1; cx++) {
+      const i = cy * map.gw + cx;
+      if (map.water[i] === 0 && map.passable[i] === 0) continue; // mountains untouched
+      let wsum = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) wsum += map.water[i + dy * map.gw + dx];
+      next[i] = wsum >= 5 ? 1 : 0;
+    }
+    for (let i = 0; i < next.length; i++) {
+      if (map.water[i] === next[i]) continue;
+      if (next[i] === 1) { map.water[i] = 1; map.passable[i] = 0; }
+      else if (map.water[i] === 1) { map.water[i] = 0; map.passable[i] = 1; }
+    }
+  }
+
   ensureConnected(map, cfg.smallPocketCells, cfg.corridorHalfWidthCells);
+  for (let i = 0; i < map.water.length; i++) if (map.passable[i] === 1) map.water[i] = 0; // carved corridors are dry land
 
   // --- rivers (decorative curves, avoid mountains)
   const mdist = mountainDistance(map);
   for (let r = 0, tries = 0; r < cfg.rivers && tries < cfg.rivers * 20; tries++) {
-    // start near mountains
+    // start near mountains, or on a lake shore (rivers flow out of lakes)
     let start: Vec | null = null;
-    for (let k = 0; k < 200 && !start; k++) {
+    const fromLake = r < map.lakes.length && r % 2 === 0;
+    for (let k = 0; k < 400 && !start; k++) {
       const cx = rng.int(4, map.gw - 5), cy = rng.int(4, map.gh - 5);
       const d = mdist[cy * map.gw + cx];
-      if (d >= 2 && d <= 4) start = { x: (cx + 0.5) * cs, y: (cy + 0.5) * cs };
+      if (d < 2 || d > 4) continue;
+      if (fromLake) {
+        const L = map.lakes[r];
+        if (Math.hypot((cx + 0.5) * cs - L.x, (cy + 0.5) * cs - L.y) > cfg.lakeRadiusMax * 2) { k += 0; continue; }
+        let wet = false;
+        for (let dy = -4; dy <= 4 && !wet; dy++) for (let dx = -4; dx <= 4 && !wet; dx++) if (map.water[(cy + dy) * map.gw + cx + dx] === 1) wet = true;
+        if (!wet) continue;
+      }
+      start = { x: (cx + 0.5) * cs, y: (cy + 0.5) * cs };
     }
     if (!start) continue;
     // head away from the nearest mountain, toward an edge

@@ -180,6 +180,24 @@ export class Renderer {
       this.label(ratio, p.x, p.y - 62 * k, 13, INK, true);
     }
 
+    // kingdom names across their lands when zoomed out
+    if (cam.zoom < 0.42) {
+      for (const b of this.borders.borders) {
+        const n = world.state.nations[b.nation];
+        if (b.cells < 900 || n.kind === 'tribe') continue;
+        const p = cam.toScreen({ x: b.cx, y: b.cy });
+        if (!visible(p, 200)) continue;
+        const size = Math.max(12, Math.min(30, Math.sqrt(b.cells) * world.map.cellSize * cam.zoom * 0.11));
+        ctx.save();
+        ctx.font = `${size}px 'IM Fell English SC', ${LABEL_FONT}`;
+        (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${Math.round(size * 0.18)}px`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(236,222,186,0.7)'; ctx.strokeText(n.name.toUpperCase(), p.x, p.y);
+        ctx.fillStyle = hexToRgba(b.color, 0.85); ctx.fillText(n.name.toUpperCase(), p.x, p.y);
+        ctx.restore();
+      }
+    }
+
     // order-target hint
     if (sel && view.hoverWorld && view.pendingMode) {
       const p = cam.toScreen(view.hoverWorld);

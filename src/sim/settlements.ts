@@ -1,7 +1,7 @@
 import type { SettlementType } from './data';
 import { BIOME_IDS } from './data';
 import { cellOf, passableAt } from './grid';
-import { ownerAt, startInfluenceGrowth, targetRadius, effectiveRadius } from './influence';
+import { ownerAt, startInfluenceGrowth, targetRadius, effectiveRadius, populationStep } from './influence';
 import { cells, distance, emit, getSettlement, newId, ownedSettlements, ticks } from './query';
 import { settlementName } from './names';
 import type { Settlement, World } from './types';
@@ -23,7 +23,9 @@ export function createSettlement(world: World, x: number, y: number, type: Settl
     upgrade: null, assimilation: null, burningUntil: null, influenceAnim: null, pendingOutcome: null,
     foundedAt: world.state.tick,
     capturedBy: null,
+    radiusStep: 0,
   };
+  s.radiusStep = populationStep(world, s);
   world.state.settlements.push(s);
   if (world.data.settlementTypes[type].emitsInfluence && owner !== null) world.state.influenceDirty = true;
   return s;
@@ -96,6 +98,7 @@ export function completeUpgrade(world: World, s: Settlement) {
   const newStoreMax = world.data.settlementTypes[to].foodStoreSeconds;
   s.foodStore = oldStoreMax > 0 ? s.foodStore * (newStoreMax / oldStoreMax) : newStoreMax;
   s.population = Math.min(s.population, world.data.settlementTypes[to].popMax);
+  s.radiusStep = populationStep(world, s);
   if (targetRadius(world, s) !== oldR) startInfluenceGrowth(world, s, oldR);
   world.state.influenceDirty = true;
   emit(world, 'upgraded', [s.owner], `${s.name} è ora ${world.data.settlementTypes[to].name.toLowerCase()}`, { x: s.x, y: s.y, refId: s.id });

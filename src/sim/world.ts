@@ -1,7 +1,7 @@
 import type { GameData } from './data';
 import { loadData } from './data';
 import { createEmptyMap, generateMap, mountainDistance } from './mapgen';
-import { recomputeInfluence, updateInfluenceAnimations } from './influence';
+import { rebuildAvoidMap, recomputeInfluence, settlementSignature, updateInfluenceAnimations } from './influence';
 import { createArmy, tickArmies } from './armies';
 import { detectEngagements, tickBattles } from './combat';
 import { tickSieges } from './siege';
@@ -16,7 +16,7 @@ import { applyCommand, type CommandResult } from '../commands/apply';
 import type { Command } from '../commands/types';
 import type { Difficulty, GameState, Nation, NationKind, Personality, StaticMap, Vec, World } from './types';
 
-export const STATE_VERSION = 3; // bump when map generation or state shape changes (old saves are discarded)
+export const STATE_VERSION = 4; // bump when map generation or state shape changes (old saves are discarded)
 
 export interface WorldOptions {
   seed: number;
@@ -260,6 +260,8 @@ export function step(world: World) {
   }
   if (st.options.aiEnabled) runAi(world);
   tickSettlements(world);
+  const sig = settlementSignature(world);
+  if (sig !== world.cache.avoidKey) { world.cache.avoidKey = sig; rebuildAvoidMap(world); }
   tickLevies(world);
   tickEconomy(world);
   tickArmies(world);

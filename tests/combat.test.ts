@@ -77,7 +77,7 @@ describe('rout and retreat', () => {
     expect(B.routTargetId).toBe(good.id);
     const r = issueAndCheck(w, B.id);
     expect(r).toBe(false);
-    const x0 = B.x; runSeconds(w, 2); const v = Math.abs(B.x - x0) / 2;
+    const x0 = B.x, y0 = B.y; runSeconds(w, 2); const v = Math.hypot(B.x - x0, B.y - y0) / 2;
     expect(v).toBeCloseTo(w.data.balance.army.speed * w.data.balance.combat.routSpeedMult, 0);
     runUntil(w, () => B.status === 'garrison', 120);
     expect(B.garrisonOf).toBe(good.id);

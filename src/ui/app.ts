@@ -17,7 +17,8 @@ import { growthPerMinute, settlementProduction, totalSoldiers, upkeepPerMinute, 
 import { lootFor, assimilationSeconds, settlementDefense } from '../sim/siege';
 import { moraleColor } from '../render/icons';
 import { armySpeed } from '../sim/armies';
-import { ownerAt } from '../sim/influence';
+import { ownerAt, targetRadius } from '../sim/influence';
+import { populationShares } from '../sim/victory';
 
 type Mode = null | 'merge';
 type Selection = { kind: 'army' | 'settlement'; id: number } | null;
@@ -54,7 +55,7 @@ export class App {
     const canvas = document.getElementById('map') as HTMLCanvasElement;
     this.renderer = new Renderer(canvas, world);
     this.minimap = new Minimap(document.getElementById('minimap') as HTMLCanvasElement, this.renderer);
-    this.notes = new Notifications(document.getElementById('toasts')!, (x, y) => this.renderer.camera.centerOn({ x, y }));
+    this.notes = new Notifications(document.getElementById('toasts')!, (x, y) => this.renderer.camera.flyTo({ x, y }, Math.max(this.renderer.camera.zoom, 0.7)));
     this.tutorial = new Tutorial(document.getElementById('tutorial')!);
     this.tutorial.snapshot(world, this.player);
     const cap = capitalOf(world, this.player);
@@ -251,7 +252,20 @@ export class App {
       case 'closeModal': this.closeModal(); return;
       case 'newGame': this.closeModal(); this.onNewGame(); return;
       case 'tutorial': this.tutorial.reset(); this.tutorial.snapshot(w, me); this.closeModal(); return;
-      case 'home': { const c = capitalOf(w, me); if (c) this.renderer.camera.centerOn(c); return; }
+      case 'home': { const c = capitalOf(w, me); if (c) this.renderer.camera.flyTo(c, Math.max(this.renderer.camera.zoom, 0.6)); return; }
+      case 'nextArmy': {
+        const mine = w.state.armies.filter((x) => x.nation === me).sort((p, q) => {
+          const rank = (x: Army) => (x.status === 'idle' ? 0 : x.status === 'garrison' ? 2 : 1);
+          return rank(p) - rank(q) || p.id - q.id;
+        });
+        if (!mine.length) return;
+        const cur = this.selectedArmy();
+        const i = cur ? mine.findIndex((x) => x.id === cur.id) : -1;
+        const next = mine[(i + 1) % mine.length];
+        this.select({ kind: 'army', id: next.id });
+        this.renderer.camera.flyTo(next, Math.max(this.renderer.camera.zoom, 0.7));
+        return;
+      }
     }
     this.refreshPanel(true);
   }
@@ -259,6 +273,7 @@ export class App {
   // ---------------------------------------------------------------- frame
   frame(alpha: number, now: number) {
     const t = now / 1000;
+    this.renderer.camera.update(now);
     this.renderer.draw({ selectedArmyId: this.selection?.kind === 'army' ? this.selection.id : null, selectedSettlementId: this.selection?.kind === 'settlement' ? this.selection.id : null, hoverWorld: this.hover, pendingMode: this.mode }, alpha, t);
     this.drawPings(now);
     this.drawDrag();
@@ -320,7 +335,8 @@ export class App {
     const cell = (id: string, icon: string, label: string) => `<div class="res res-${id}"><span class="lbl">${icon}<span class="word"> ${label}</span></span><b data-r="${id}">0</b><small data-r="${id}R"></small></div>`;
     el.innerHTML = cell('gold', '🪙', 'Oro') + cell('food', '🌾', 'Cibo') + cell('materials', '🪵', 'Materiali') + cell('pool', '👥', 'Reclutabili') + cell('soldiers', '⚔', 'Soldati')
       + `<div class="res res-gov"><span class="lbl">📜 Governo</span><b data-r="gov" style="font-size:13px"></b><small data-r="clock"></small></div><div class="spacer"></div>`
-      + `<button data-a="home" title="Capitale">👑</button><button data-a="menu" title="Menu">☰</button>`;
+      + `<div class="res res-dom" title="Quota della popolazione mondiale (60% per 5 minuti = vittoria) · capitali rivali conquistate"><span class="lbl">🏆<span class="word"> Dominio</span></span><b data-r="dom">0%</b><small data-r="domR"></small></div>`
+      + `<button data-a="nextArmy" title="Prossimo esercito">⚑</button><button data-a="home" title="Capitale">👑</button><button data-a="menu" title="Menu">☰</button>`;
   }
   updateTopbar() {
     const w = this.world, n = w.state.nations[this.player];
@@ -333,6 +349,13 @@ export class App {
     set('soldiers', fmt(totalSoldiers(w, this.player))); set('soldiersR', `−${fmt(up.gold)} oro, −${fmt(up.food)} cibo/min`, 'neg');
     set('gov', esc(government(w, this.player).name) + (n.govTransition ? ` → ${esc(w.data.governments[n.govTransition.to].name)} (${mmss(seconds(w, n.govTransition.endsAt - w.state.tick))})` : ''));
     set('clock', `⏳ ${mmss(seconds(w, w.state.tick))}`);
+    const share = populationShares(w).get(this.player) ?? 0;
+    const target = w.data.balance.victory.populationShare;
+    const rivals = w.state.nations.filter((o) => o.kind !== 'tribe' && o.id !== this.player);
+    const taken = rivals.filter((o) => !o.alive || getSettlement(w, o.originalCapitalId)?.owner === this.player || getSettlement(w, o.originalCapitalId)?.capturedBy === this.player && getSettlement(w, o.originalCapitalId)?.type === 'ruin').length;
+    const pc = w.state.popControl;
+    set('dom', `${Math.round(share * 100)}%`, share >= target ? 'pos' : '');
+    set('domR', pc && pc.nation === this.player ? `vittoria tra ${mmss(w.data.balance.victory.populationHoldSeconds - seconds(w, w.state.tick - pc.since))}` : `👑 ${taken}/${rivals.length} capitali`);
   }
 
   // ---------------------------------------------------------------- bottom panel
@@ -445,6 +468,7 @@ export class App {
       prod: `${prod.gold.toFixed(1)} oro · ${prod.food.toFixed(1)} cibo · ${prod.materials.toFixed(1)} mat. /min`,
       def: `${D.toFixed(1)} · guarnigione ${fmt(garrisonSoldiers(w, s.id))}/${fmt(tdef.garrisonCapacity)}`,
       store: `${mmss(s.foodStore)}`,
+      infl: (() => { const base = (w.data.balance.influence.radius as Record<string, number>)[s.type] ?? 0; return base ? `${Math.round((targetRadius(w, s) / base) * 100)}% del raggio · cresce con la popolazione` : '—'; })(),
       upgrade: s.upgrade ? `→ ${w.data.settlementTypes[s.upgrade.to].name} tra ${mmss(seconds(w, s.upgrade.endsAt - w.state.tick))}` : '—',
       assim: s.assimilation ? `${Math.round(((w.state.tick - s.assimilation.start) / Math.max(1, s.assimilation.end - s.assimilation.start)) * 100)}% (fine tra ${mmss(seconds(w, s.assimilation.end - w.state.tick))})` : '—',
       siege: sg ? `${Math.floor(sg.progress)}% · ${sg.mode === 'assault' ? 'assalto' : 'blocco'} · ${sg.rate >= 0 ? `${mmss((100 - sg.progress) / Math.max(sg.rate, 1e-6))} rimasti` : 'in calo'}` : '—',
@@ -477,6 +501,7 @@ export class App {
         <div><span>Produzione</span> <span data-f="prod"></span></div>
         <div><span>Difesa</span> <b data-f="def"></b></div>
         <div><span>Scorte d'assedio</span> <span data-f="store"></span></div>
+        ${tdef.emitsInfluence && s.owner !== null ? `<div><span>Influenza</span> <span data-f="infl"></span></div>` : ''}
         ${own ? `<div><span>Potenziamento</span> <span data-f="upgrade"></span></div>` : ''}
         ${s.assimilation ? `<div><span>Assimilazione</span> <span data-f="assim"></span></div>` : ''}
         ${sg ? `<div><span>Assedio</span> <b data-f="siege"></b></div>` : ''}

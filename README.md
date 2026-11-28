@@ -16,7 +16,7 @@ Parametro di debug: `?debugSpeed=4` accelera il tempo (equivale a `balance.time.
 ## Test
 
 ```bash
-npm test           # Vitest, 50 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
+npm test           # Vitest, 54 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
 npm run typecheck
 ```
 
@@ -92,6 +92,13 @@ Tutte modificabili nei file in `src/data/`.
 28. **Una nazione che perde tutti i villaggi, le città e i castelli scompare insieme ai suoi eserciti** (su richiesta; il documento originale aspettava anche la fine degli eserciti). Per il giocatore questo è la sconfitta. Vittoria per capitali: ogni altra nazione maggiore è eliminata oppure la sua capitale *originale* è tua (assimilata) o è stata distrutta da te. Le tribù non contano per questa condizione, ma la loro popolazione conta per il 60%. Se una nazione IA vince, il giocatore perde.
 29. Difficoltà: intervallo decisionale (facile 4–5 s, normale 3–4 s, difficile 2–3 s) e aggressività (soglia di vittoria minima mai sotto il 45%). L'IA usa gli stessi comandi del giocatore (`issue` + `validateCommand`), senza bonus.
 30. Durata: con battaglie e assedi rapidi una partita IA contro IA dura ~1–2 ore di gioco. L'IA recluta a blocchi (quando il pool supera il 60% del tetto) e riunisce gli eserciti fermi prima di attaccare. Velocità degli eserciti 18 u/s: la mappa (6000 unità) si attraversa in ~5,5 min.
+
+**Aggiornamento: regno, percorsi, laghi**
+31. Forma del regno: la «chiusura» usa distanze quasi circolari (ottili per la dilatazione attraverso le terre libere, chamfer per l'erosione), quindi niente più bordi rettangolari. In più, ogni sacca di terra libera che confina solo con te (laghi, montagne e bordo mappa sono neutri), è grande al massimo `influence.holeMaxCells` celle e ha almeno il 60% del perimetro sul tuo territorio diventa tua.
+32. Il regno cresce col tempo: il raggio d'influenza di ogni insediamento va dal 70% al 100% del raggio del tipo in base alla popolazione, a scatti del 10% (`influence.populationRadiusMin`, `populationSteps`); il ricalcolo avviene solo quando un insediamento supera uno scatto.
+33. Percorsi: l'A* penalizza le celle entro 6 celle da qualsiasi insediamento che non sia la partenza o la meta (`army.avoidSettlementCells`, `avoidPenaltyPerCell`), e il raddrizzamento del percorso non taglia attraverso quelle zone: gli eserciti girano attorno alle città invece di attraversarle.
+34. Laghi: 8 laghi organici (forma ellittica deformata dal rumore, contorni smussati), invalicabili per eserciti e influenza, lontani dai valichi; alcuni fiumi nascono dalle loro rive.
+35. Fluidità: pulsante ⚑ «prossimo esercito» (prima quelli fermi), voli di camera morbidi (corona, notifiche, prossimo esercito), indicatore «Dominio» con la quota di popolazione verso il 60% e le capitali rivali conquistate, nomi dei regni sulla mappa quando si allontana lo zoom.
 
 ## Guida al bilanciamento
 

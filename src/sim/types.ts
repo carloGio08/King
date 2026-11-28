@@ -50,6 +50,8 @@ export interface Settlement {
   pendingOutcome: { nation: number; armyIds: number[]; deadline: number; aiDecideAt: number | null } | null;
   foundedAt: number;
   capturedBy: number | null;
+  /** Population step that scales the influence radius (see influence.populationSteps). */
+  radiusStep: number;
 }
 
 export interface General {
@@ -176,6 +178,9 @@ export interface StaticMap {
   sites: Vec[];
   /** zone id per cell computed before passes were carved (-1 for mountains) */
   zones: Int16Array;
+  /** 1 = lake (impassable water). Mountains are passable == 0 && water == 0. */
+  water: Uint8Array;
+  lakes: Vec[];
 }
 
 export interface InfluenceField { settlementId: number; radius: number; cells: Int32Array; values: Float32Array }
@@ -185,6 +190,8 @@ export interface WorldCache {
   ownerValue: Float32Array;
   fields: Map<number, InfluenceField>;
   contoursVersion: number;
+  avoid?: Uint8Array;
+  avoidKey?: number;
 }
 
 export type SimEventType =

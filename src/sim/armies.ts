@@ -71,7 +71,8 @@ export function moveToward(world: World, a: Army, goal: Vec, arrive: number, rep
   if (distance(a, goal) <= arrive) { a.path = null; a.pathGoal = null; return true; }
   const tol = repathTolerance ?? world.map.cellSize;
   if (!a.path || !a.pathGoal || distance(a.pathGoal, goal) > tol) {
-    a.path = findPath(world.map, a, goal);
+    const b = world.data.balance.army;
+    a.path = findPath(world.map, a, goal, world.cache.avoid ? { avoid: world.cache.avoid, penalty: b.avoidPenaltyPerCell, exemptCells: b.avoidSettlementCells + 1 } : undefined);
     a.pathIndex = 1;
     a.pathGoal = { x: goal.x, y: goal.y };
     if (!a.path) { a.pathGoal = null; return true; }
