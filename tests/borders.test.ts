@@ -75,7 +75,7 @@ describe('kingdom grows as one region', () => {
     const mid = Math.floor(400 / 8) * w.map.gw + Math.floor((a.x + b.x) / 2 / 8);
     expect(w.cache.owner[mid]).toBe(0);
     // same layout with closing disabled: the middle stays free
-    const v = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.influence.closingCells = 0; d.balance.influence.holeMaxCells = 0; } });
+    const v = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.influence.closingCells = 0; d.balance.influence.holeMaxCells = 0; d.balance.influence.linkGapCells = 0; } });
     town(v, 400, 400, 'village', 0, 200); town(v, 400 + gap, 400, 'village', 0, 200); refresh(v);
     expect(v.cache.owner[mid]).toBe(-1);
     // an enemy town in the gap keeps its land
@@ -101,5 +101,31 @@ describe('holes and population', () => {
     const small = ownedCount(w, 0);
     v.population = 200; runSeconds(w, w.data.balance.influence.populationCheckSeconds + 1);
     expect(ownedCount(w, 0)).toBeGreaterThan(small * 1.4);
+  });
+});
+
+describe('kingdom links', () => {
+  it('two of your towns far apart (but within reach) are joined; an enemy town in between blocks the link', () => {
+    const mk = (enemy: boolean) => {
+      const w = blankWorld({ width: 2400, height: 800, data: (d) => { d.balance.influence.closingCells = 0; d.balance.influence.holeMaxCells = 0; } });
+      const R = w.data.balance.influence.radius.village;
+      const gapCells = R * 2 + w.data.balance.influence.linkGapCells * 0.8;
+      town(w, 400, 400, 'village', 0, 200); town(w, 400 + gapCells * 8, 400, 'village', 0, 200);
+      if (enemy) town(w, 400 + gapCells * 4, 400, 'village', 1, 200);
+      refresh(w);
+      return { w, mid: Math.floor(400 / 8) * w.map.gw + Math.floor((400 + gapCells * 4) / 8) - 2 * (enemy ? 0 : 0) };
+    };
+    const a = mk(false);
+    expect(a.w.cache.owner[a.mid]).toBe(0);
+    const b = mk(true);
+    expect(b.w.cache.owner[b.mid]).toBe(1);
+    expect([...b.w.cache.owner].filter((o) => o === 0).length).toBeLessThan([...a.w.cache.owner].filter((o) => o === 0).length);
+  });
+  it('three linked towns fill the triangle between them', () => {
+    const w = blankWorld({ width: 2400, height: 2400, data: (d) => { d.balance.influence.closingCells = 0; d.balance.influence.holeMaxCells = 0; } });
+    town(w, 700, 1500, 'village', 0, 200); town(w, 1400, 1500, 'village', 0, 200); town(w, 1050, 900, 'village', 0, 200);
+    refresh(w);
+    const c = { x: 1050, y: 1300 };
+    expect(w.cache.owner[Math.floor(c.y / 8) * w.map.gw + Math.floor(c.x / 8)]).toBe(0);
   });
 });

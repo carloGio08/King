@@ -111,7 +111,13 @@
     "populationRadiusMin": 0.7,
     "populationSteps": 10,
     "populationCheckSeconds": 2,
-    "holeMinOwnBorder": 0.6
+    "holeMinOwnBorder": 0.6,
+    "linkGapCells": 50,
+    "linkWidth": 0.7,
+    "linkMaxBlocked": 0.25,
+    "linkWobble": 0.25,
+    "linkWobbleScale": 0.06,
+    "linkWobbleCells": 6
   },
   "settlement": {
     "foundSeconds": 20,

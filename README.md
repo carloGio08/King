@@ -16,7 +16,7 @@ Parametro di debug: `?debugSpeed=4` accelera il tempo (equivale a `balance.time.
 ## Test
 
 ```bash
-npm test           # Vitest, 54 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
+npm test           # Vitest, 56 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
 npm run typecheck
 ```
 
@@ -98,6 +98,7 @@ Tutte modificabili nei file in `src/data/`.
 32. Il regno cresce col tempo: il raggio d'influenza di ogni insediamento va dal 70% al 100% del raggio del tipo in base alla popolazione, a scatti del 10% (`influence.populationRadiusMin`, `populationSteps`); il ricalcolo avviene solo quando un insediamento supera uno scatto.
 33. Percorsi: l'A* penalizza le celle entro 6 celle da qualsiasi insediamento che non sia la partenza o la meta (`army.avoidSettlementCells`, `avoidPenaltyPerCell`), e il raddrizzamento del percorso non taglia attraverso quelle zone: gli eserciti girano attorno alle città invece di attraversarle.
 34. Laghi: 8 laghi organici (forma ellittica deformata dal rumore, contorni smussati), invalicabili per eserciti e influenza, lontani dai valichi; alcuni fiumi nascono dalle loro rive.
+36. Collegamenti del regno: due insediamenti della stessa nazione entro (raggio A + raggio B + 50 celle) sono uniti da una fascia di terra che si assottiglia dall'uno all'altro (70% dei raggi), e tre insediamenti collegati fra loro riempiono il triangolo in mezzo; i bordi ondulano col rumore. Un collegamento salta se la linea fra i due attraversa terra altrui o è bloccata per più del 25% da montagne o laghi (`influence.linkGapCells`, `linkWidth`, `linkMaxBlocked`, `linkWobble`).
 35. Fluidità: pulsante ⚑ «prossimo esercito» (prima quelli fermi), voli di camera morbidi (corona, notifiche, prossimo esercito), indicatore «Dominio» con la quota di popolazione verso il 60% e le capitali rivali conquistate, nomi dei regni sulla mappa quando si allontana lo zoom.
 
 ## Guida al bilanciamento

@@ -1,4 +1,6 @@
 import { MinHeap } from './heap';
+import { ValueNoise } from './noise';
+import { hashSeed } from './rng';
 import { cellOf, passableCell, SQRT2 } from './grid';
 import type { InfluenceField, Settlement, World } from './types';
 
@@ -129,6 +131,7 @@ export function recomputeInfluence(world: World) {
       }
     }
   }
+  linkTerritories(world, owner, active.map((a) => ({ s: world.state.settlements.find((x) => x.id === a.field.settlementId)!, r: a.field.radius, nation: a.nation })));
   closeTerritories(world, owner, data.balance.influence.closingCells);
   rebuildAvoidMap(world);
   cache.owner = owner;
@@ -171,6 +174,77 @@ export function ownerAt(world: World, x: number, y: number): number {
   const cx = cellOf(world.map, x), cy = cellOf(world.map, y);
   if (cx < 0 || cy < 0 || cx >= world.map.gw || cy >= world.map.gh) return -1;
   return world.cache.owner[cy * world.map.gw + cx];
+}
+
+/**
+ * Kingdom links: two settlements of the same nation within reach are joined by a tapered band of land, and three
+ * mutually linked settlements fill the triangle between them, so a kingdom reads as one region spanning its towns.
+ * A link is skipped when the straight line between the towns crosses another nation's land or is mostly blocked
+ * by mountains or lakes. Only free passable cells are added.
+ */
+export function linkTerritories(world: World, owner: Int16Array, emitters: { s: Settlement; r: number; nation: number }[]) {
+  const inf = world.data.balance.influence;
+  if (inf.linkGapCells <= 0) return;
+  const { gw, gh, passable } = world.map;
+  const byNation = new Map<number, { s: Settlement; r: number }[]>();
+  for (const e of emitters) (byNation.get(e.nation) ?? byNation.set(e.nation, []).get(e.nation)!).push(e);
+  const wob = new ValueNoise(hashSeed(world.state.seed, 0xb0d));
+  const wobble = (cx: number, cy: number) => (wob.fbm(cx * inf.linkWobbleScale, cy * inf.linkWobbleScale, 2) - 0.5) * 2; // −1..1
+  const claim = (cx: number, cy: number, n: number) => {
+    if (cx < 0 || cy < 0 || cx >= gw || cy >= gh) return;
+    const i = cy * gw + cx;
+    if (passable[i] === 1 && owner[i] === -1) owner[i] = n;
+  };
+  for (const n of [...byNation.keys()].sort((a, b) => a - b)) {
+    const list = byNation.get(n)!.sort((a, b) => a.s.id - b.s.id);
+    const linked = new Set<string>();
+    const ok = (a: { s: Settlement; r: number }, b: { s: Settlement; r: number }) => {
+      const d = Math.hypot(a.s.cx - b.s.cx, a.s.cy - b.s.cy);
+      if (d > a.r + b.r + inf.linkGapCells) return false;
+      const steps = Math.max(1, Math.ceil(d));
+      let blocked = 0;
+      for (let k = 0; k <= steps; k++) {
+        const cx = Math.round(a.s.cx + ((b.s.cx - a.s.cx) * k) / steps), cy = Math.round(a.s.cy + ((b.s.cy - a.s.cy) * k) / steps);
+        const i = cy * gw + cx;
+        if (owner[i] !== -1 && owner[i] !== n) return false;
+        if (passable[i] !== 1) blocked++;
+      }
+      return blocked / (steps + 1) <= inf.linkMaxBlocked;
+    };
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      if (!ok(a, b)) continue;
+      linked.add(`${i},${j}`);
+      // tapered band: width interpolates between the two (shrunk) radii along the segment
+      const ra = a.r * inf.linkWidth, rb = b.r * inf.linkWidth;
+      const ax = a.s.cx, ay = a.s.cy, dx = b.s.cx - ax, dy = b.s.cy - ay, L2 = dx * dx + dy * dy || 1;
+      const m = Math.ceil(Math.max(ra, rb));
+      for (let cy = Math.min(ay, b.s.cy) - m; cy <= Math.max(ay, b.s.cy) + m; cy++) for (let cx = Math.min(ax, b.s.cx) - m; cx <= Math.max(ax, b.s.cx) + m; cx++) {
+        let t = ((cx - ax) * dx + (cy - ay) * dy) / L2; t = Math.max(0, Math.min(1, t));
+        const qx = ax + dx * t - cx, qy = ay + dy * t - cy;
+        const wdt = (ra + (rb - ra) * t) * (1 + inf.linkWobble * wobble(cx, cy));
+        if (qx * qx + qy * qy <= wdt * wdt) claim(cx, cy, n);
+      }
+    }
+    // triangles of mutually linked settlements
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) for (let k = j + 1; k < list.length; k++) {
+      if (!linked.has(`${i},${j}`) || !linked.has(`${j},${k}`) || !linked.has(`${i},${k}`)) continue;
+      const A = list[i].s, B = list[j].s, C = list[k].s;
+      const pad = Math.ceil(inf.linkWobbleCells);
+      const minX = Math.min(A.cx, B.cx, C.cx) - pad, maxX = Math.max(A.cx, B.cx, C.cx) + pad, minY = Math.min(A.cy, B.cy, C.cy) - pad, maxY = Math.max(A.cy, B.cy, C.cy) + pad;
+      const perim = Math.hypot(B.cx - A.cx, B.cy - A.cy) + Math.hypot(C.cx - B.cx, C.cy - B.cy) + Math.hypot(A.cx - C.cx, A.cy - C.cy);
+      const area = (B.cx - A.cx) * (C.cy - A.cy) - (C.cx - A.cx) * (B.cy - A.cy);
+      if (area === 0) continue;
+      for (let cy = minY; cy <= maxY; cy++) for (let cx = minX; cx <= maxX; cx++) {
+        const w1 = ((B.cx - cx) * (C.cy - cy) - (C.cx - cx) * (B.cy - cy)) / area;
+        const w2 = ((C.cx - cx) * (A.cy - cy) - (A.cx - cx) * (C.cy - cy)) / area;
+        const w3 = 1 - w1 - w2;
+        // edges wobble by up to linkWobbleCells, in barycentric units
+        const e = (inf.linkWobbleCells * 3 / Math.max(1, perim)) * wobble(cx, cy);
+        if (w1 >= e && w2 >= e && w3 >= e) claim(cx, cy, n);
+      }
+    }
+  }
 }
 
 /**
