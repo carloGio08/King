@@ -155,3 +155,21 @@ describe('siege outcome', () => {
     expect(w.state.nations[1].levyPenaltyUntil).toBeGreaterThan(w.state.tick + 170 * 10);
   });
 });
+
+describe('elimination', () => {
+  it('a nation that loses all its towns disappears with its armies', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    w.state.options.noElimination = false;
+    town(w, 100, 400, 'city', 0, 500);
+    const last = town(w, 1000, 400, 'village', 1, 100); refresh(w);
+    const far = army(w, 1, 1400, 700, 300);
+    const A = army(w, 0, 960, 400, 2000, 90);
+    issue(w, { type: 'siege', nation: 0, armyId: A.id, settlementId: last.id, mode: 'assault' });
+    runUntil(w, () => !!last.pendingOutcome, 120);
+    issue(w, { type: 'chooseOutcome', nation: 0, settlementId: last.id, outcome: 'assimilate' });
+    runSeconds(w, 2);
+    expect(w.state.nations[1].alive).toBe(false);
+    expect(w.state.armies.includes(far)).toBe(false);
+    expect(w.state.armies.some((a) => a.nation === 1)).toBe(false);
+  });
+});

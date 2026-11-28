@@ -1,4 +1,5 @@
 import { emit, getSettlement, isLevelVillagePlus, ticks } from './query';
+import { removeArmy } from './armies';
 import type { World } from './types';
 
 export function populationShares(world: World): Map<number, number> {
@@ -14,10 +15,26 @@ export function populationShares(world: World): Map<number, number> {
   return out;
 }
 
+/** A nation without any village, city or castle is finished: its armies disband (by request, instead of lingering). */
 function isEliminated(world: World, nation: number): boolean {
-  const hasSettlement = world.state.settlements.some((s) => s.owner === nation && isLevelVillagePlus(s));
-  const hasArmy = world.state.armies.some((a) => a.nation === nation);
-  return !hasSettlement && !hasArmy;
+  return !world.state.settlements.some((s) => s.owner === nation && isLevelVillagePlus(s));
+}
+
+function eliminate(world: World, nation: number) {
+  const st = world.state;
+  const n = st.nations[nation];
+  n.alive = false;
+  n.levies = [];
+  const armies = st.armies.filter((a) => a.nation === nation);
+  for (const a of armies) removeArmy(world, a);
+  // leftover camps are abandoned; pending conquests by this nation are cancelled
+  for (const s of [...st.settlements]) {
+    if (s.owner === nation && s.type === 'camp') { st.settlements.splice(st.settlements.indexOf(s), 1); world.cache.fields.delete(s.id); }
+    if (s.pendingOutcome?.nation === nation) s.pendingOutcome = null;
+  }
+  st.influenceDirty = true;
+  emit(world, 'nationEliminated', [nation, ...st.nations.filter((o) => o.id !== nation && o.kind !== 'tribe').map((o) => o.id)],
+    armies.length ? `${n.name} è caduta: i suoi eserciti si sciolgono` : `${n.name} è caduta`);
 }
 
 /** Elimination, capital victory, population victory. Checked once per second. */
@@ -26,17 +43,13 @@ export function tickVictory(world: World) {
   if (state.tick % ticks(world, 1) !== 0) return;
   for (const n of state.nations) {
     if (!n.alive) continue;
-    if (isEliminated(world, n.id)) {
-      n.alive = false;
-      // its leftover camps stay as abandoned shelters; armies are gone by definition
-      emit(world, 'nationEliminated', [n.id], `${n.name} è stata eliminata`);
-    }
+    if (!state.options.noElimination && isEliminated(world, n.id)) eliminate(world, n.id);
   }
   if (state.outcome) return;
   const player = state.options.playerNation;
   const majors = state.nations.filter((n) => n.kind !== 'tribe');
   if (!state.nations[player].alive) {
-    state.outcome = { winner: null, reason: 'Sei rimasto senza insediamenti e senza eserciti', tick: state.tick };
+    state.outcome = { winner: null, reason: 'Hai perso tutti i villaggi, le città e i castelli', tick: state.tick };
     emit(world, 'defeat', [player], 'Sconfitta');
     return;
   }

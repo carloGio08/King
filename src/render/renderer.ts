@@ -1,9 +1,14 @@
 import type { Army, Settlement, Vec, World } from '../sim/types';
 import { Camera } from './camera';
 import { BorderCache } from './borders';
-import { renderStaticMap } from './mapLayer';
-import { INK, MAP_SCALE, PAPER, hexToRgba } from './palette';
-import { bar, drawCastle, drawCity, drawFlag, drawFoodIcon, drawHouse, drawRuin, drawSwords, drawTent, moraleColor } from './icons';
+import { TiledMap } from './mapLayer';
+import { PAPER, hexToRgba } from './palette';
+import { SEPIA, bar, drawArmyMark, drawCamp, drawCastle, drawCity, drawGrain, drawRuin, drawSwords, drawVillage, moraleColor } from './icons';
+
+const INK = SEPIA;
+/** Symbol sizes (CSS px at icon scale 1). */
+const SYMBOL_SIZE: Record<Settlement['type'], number> = { camp: 30, village: 40, city: 56, castle: 50, ruin: 34 };
+export const LABEL_FONT = "'IM Fell English', Georgia, 'Times New Roman', serif";
 import { garrisonSoldiers, getArmy, getSettlement, supplyRatio } from '../sim/query';
 import { effectiveForce } from '../sim/quality';
 import { armySpeed } from '../sim/armies';
@@ -25,60 +30,57 @@ export function formatTime(sec: number): string {
 export class Renderer {
   ctx: CanvasRenderingContext2D;
   camera: Camera;
-  mapCanvas: HTMLCanvasElement;
+  tiles: TiledMap;
   borders = new BorderCache();
   dpr = 1;
   prevPos = new Map<number, Vec>();
   curPos = new Map<number, Vec>();
-
-  composed: HTMLCanvasElement;
-  private composedVersion = -1;
   private view = document.createElement('canvas');
   private viewKey = '';
+  private viewComplete = false;
+  private bordersVersion = -1;
 
   constructor(public canvas: HTMLCanvasElement, public world: World) {
     this.ctx = canvas.getContext('2d')!;
     this.camera = new Camera(world.map.width, world.map.height);
-    this.mapCanvas = renderStaticMap(world.map, world.state.seed, world.data);
-    this.composed = document.createElement('canvas');
-    this.composed.width = this.mapCanvas.width; this.composed.height = this.mapCanvas.height;
+    this.tiles = new TiledMap(world.map, world.state.seed, world.data);
+    this.tiles.overlay = (c, scale) => this.paintBorders(c, scale);
     this.resize();
   }
 
-  /** Rebuilds map+borders only when the influence version changes (borders are event driven). */
-  private compose() {
-    if (!this.borders.update(this.world) && this.composedVersion === this.world.state.influenceVersion) return false;
-    this.composedVersion = this.world.state.influenceVersion;
-    const c = this.composed.getContext('2d')!;
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(this.mapCanvas, 0, 0);
-    c.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, 0, 0);
+  /** Map overview canvas (minimap). */
+  get overview(): HTMLCanvasElement { return this.tiles.overview; }
+
+  /** Borders in world coordinates; `pxPerUnit` keeps line widths constant on screen-sized output. */
+  private paintBorders(c: CanvasRenderingContext2D, pxPerUnit: number) {
     c.lineJoin = 'round';
-    for (const b of this.borders.borders) { c.fillStyle = hexToRgba(b.color, 0.17); c.fill(b.path, 'evenodd'); }
+    for (const b of this.borders.borders) { c.fillStyle = hexToRgba(b.color, 0.16); c.fill(b.path, 'evenodd'); }
     for (const b of this.borders.borders) {
-      c.strokeStyle = hexToRgba(b.color, 0.35); c.lineWidth = 5; c.stroke(b.path);
-      c.strokeStyle = b.color; c.lineWidth = 1.8; c.stroke(b.path);
+      c.strokeStyle = hexToRgba(b.color, 0.3); c.lineWidth = 6 / pxPerUnit; c.stroke(b.path);
+      c.strokeStyle = hexToRgba(b.color, 0.95); c.lineWidth = 1.8 / pxPerUnit; c.stroke(b.path);
     }
-    return true;
   }
 
+  /** Terrain tiles + borders, cached per camera view; rebuilt on camera moves, border events, or while tiles load. */
   private drawStaticLayer() {
-    const { ctx, camera: cam, world } = this;
-    const recomposed = this.compose();
+    const { ctx, camera: cam } = this;
+    const bordersChanged = this.borders.update(this.world) || this.bordersVersion !== this.world.state.influenceVersion;
+    this.bordersVersion = this.world.state.influenceVersion;
+    if (bordersChanged) this.tiles.overlayVersion++;
     const W = cam.width, H = cam.height;
     const key = `${cam.x.toFixed(2)},${cam.y.toFixed(2)},${cam.zoom.toFixed(4)},${W},${H},${this.dpr}`;
-    if (recomposed || key !== this.viewKey) {
+    if (bordersChanged || key !== this.viewKey || !this.viewComplete) {
       this.viewKey = key;
       if (this.view.width !== this.canvas.width || this.view.height !== this.canvas.height) { this.view.width = this.canvas.width; this.view.height = this.canvas.height; }
       const v = this.view.getContext('2d')!;
       v.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       v.fillStyle = '#cdb98c'; v.fillRect(0, 0, W, H);
       const tl = cam.toWorld({ x: 0, y: 0 }), br = cam.toWorld({ x: W, y: H });
-      const sx = Math.max(0, tl.x), sy = Math.max(0, tl.y), ex = Math.min(world.map.width, br.x), ey = Math.min(world.map.height, br.y);
-      if (ex > sx && ey > sy) {
-        const d0 = cam.toScreen({ x: sx, y: sy }), d1 = cam.toScreen({ x: ex, y: ey });
-        v.imageSmoothingEnabled = true;
-        v.drawImage(this.composed, sx * MAP_SCALE, sy * MAP_SCALE, (ex - sx) * MAP_SCALE, (ey - sy) * MAP_SCALE, d0.x, d0.y, d1.x - d0.x, d1.y - d0.y);
+      const res = this.tiles.draw(v, { x0: tl.x, y0: tl.y, x1: br.x, y1: br.y }, (p) => cam.toScreen(p), cam.zoom * this.dpr, 14);
+      this.viewComplete = res.complete;
+      if (!res.tiled) { // zoomed-out overview: borders drawn live on top
+        v.setTransform(this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom, this.dpr * (W / 2 - cam.x * cam.zoom), this.dpr * (H / 2 - cam.y * cam.zoom));
+        this.paintBorders(v, cam.zoom);
       }
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -108,12 +110,13 @@ export class Renderer {
   /** Armies standing on a settlement are drawn beside it so both stay visible and tappable. */
   armyScreen(a: Army, alpha: number): Vec {
     const p = this.camera.toScreen(this.armyPos(a, alpha));
-    const near = this.world.state.settlements.some((s) => Math.abs(s.x - a.x) < 12 && Math.abs(s.y - a.y) < 12);
-    if (near) p.x += 24 * this.iconScale();
+    const near = this.world.state.settlements.find((s) => Math.hypot(s.x - a.x, s.y - a.y) < 3 * this.world.map.cellSize);
+    if (near) { const k = this.iconScale(); p.x += (SYMBOL_SIZE[near.type] * 0.62 + 16) * k; p.y += 8 * k; }
     return p;
   }
 
-  iconScale(): number { return Math.max(0.7, Math.min(1.6, 0.55 + this.camera.zoom * 0.9)); }
+/** Symbols scale with the map (like the terrain) within readable limits. */
+  iconScale(): number { return Math.max(0.55, Math.min(1.5, 0.3 + this.camera.zoom * 1.0)); }
 
   draw(view: ViewState, alpha: number, time: number) {
     const { ctx, camera: cam, world } = this;
@@ -133,15 +136,15 @@ export class Renderer {
     for (const sg of world.state.sieges) {
       const s = getSettlement(world, sg.settlementId); if (!s) continue;
       const p = cam.toScreen(s); if (!visible(p)) continue;
-      const r = 30 * k;
+      const r = 34 * k;
       const col = world.state.nations[sg.nation].color;
-      ctx.lineWidth = 7 * k; ctx.strokeStyle = 'rgba(43,33,24,0.25)';
+      ctx.lineWidth = 6 * k; ctx.strokeStyle = 'rgba(58,42,28,0.14)';
       ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = col; ctx.lineWidth = 5 * k;
+      ctx.strokeStyle = hexToRgba(col, 0.85); ctx.lineWidth = 4.5 * k; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + (sg.progress / 100) * Math.PI * 2); ctx.stroke();
-      ctx.lineWidth = 1; ctx.strokeStyle = INK;
-      ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      this.label(`${Math.floor(sg.progress)}%${sg.mode === 'assault' ? ' ⚔' : ''}${sg.rate < 0 ? ' ↓' : ''}`, p.x, p.y - r - 8 * k, 11, col);
+      ctx.lineWidth = 1; ctx.strokeStyle = hexToRgba(INK, 0.8);
+      ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      this.label(`${Math.floor(sg.progress)}%${sg.mode === 'assault' ? ' · assalto' : ''}${sg.rate < 0 ? ' ↓' : ''}`, p.x, p.y - r - 9 * k, 12, INK, true);
     }
 
     // settlements
@@ -164,16 +167,17 @@ export class Renderer {
       const p = cam.toScreen({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 });
       if (!visible(p)) continue;
       const pulse = 1 + Math.sin(time * 6) * 0.06;
-      ctx.fillStyle = 'rgba(236,220,181,0.85)';
-      ctx.beginPath(); ctx.arc(p.x, p.y - 26 * k, 14 * k, 0, Math.PI * 2); ctx.fill();
-      drawSwords(ctx, p.x, p.y - 26 * k, 20 * k * pulse);
+      const g = ctx.createRadialGradient(p.x, p.y - 26 * k, 2, p.x, p.y - 26 * k, 20 * k);
+      g.addColorStop(0, 'rgba(236,220,181,0.95)'); g.addColorStop(1, 'rgba(236,220,181,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y - 26 * k, 20 * k, 0, Math.PI * 2); ctx.fill();
+      drawSwords(ctx, p.x, p.y - 26 * k, 22 * k * pulse);
       const fA = effectiveForce(world, A, defends(world, b, A)), fB = effectiveForce(world, B, defends(world, b, B));
       const w = 70 * k;
       const cA = world.state.nations[A.nation].color, cB = world.state.nations[B.nation].color;
-      bar(ctx, p.x - w - 4, p.y - 52 * k, w, 6 * k, A.morale / 100, cA);
-      bar(ctx, p.x + 4, p.y - 52 * k, w, 6 * k, B.morale / 100, cB);
+      bar(ctx, p.x - w - 4, p.y - 52 * k, w, 4, A.morale / 100, cA);
+      bar(ctx, p.x + 4, p.y - 52 * k, w, 4, B.morale / 100, cB);
       const ratio = fA >= fB ? `${(fA / Math.max(fB, 1e-6)).toFixed(1)} : 1` : `1 : ${(fB / Math.max(fA, 1e-6)).toFixed(1)}`;
-      this.label(ratio, p.x, p.y - 60 * k, 12, INK);
+      this.label(ratio, p.x, p.y - 62 * k, 13, INK, true);
     }
 
     // order-target hint
@@ -185,9 +189,10 @@ export class Renderer {
 
   label(text: string, x: number, y: number, size: number, color: string, italic = false) {
     const ctx = this.ctx;
-    ctx.font = `${italic ? 'italic ' : ''}600 ${size}px Georgia, 'Times New Roman', serif`;
+    ctx.font = `${italic ? 'italic ' : ''}${size}px ${LABEL_FONT}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(236,220,181,0.9)'; ctx.strokeText(text, x, y);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(236,222,186,0.85)'; ctx.strokeText(text, x, y);
     ctx.fillStyle = color; ctx.fillText(text, x, y);
   }
 
@@ -195,80 +200,62 @@ export class Renderer {
     const { ctx, world } = this;
     const color = s.owner !== null ? world.state.nations[s.owner].color : '#7a6a55';
     const cap = isCapital(world, s);
+    const size = SYMBOL_SIZE[s.type] * k;
     if (selected) {
-      ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.arc(p.x, p.y, 24 * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + size * 0.1, size * 0.8, size * 0.6, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
     switch (s.type) {
-      case 'camp': drawTent(ctx, p.x, p.y, 18 * k, color); break;
-      case 'village': drawHouse(ctx, p.x, p.y, 20 * k, color); break;
-      case 'city': drawCity(ctx, p.x, p.y, 26 * k, color, cap); break;
-      case 'castle': drawCastle(ctx, p.x, p.y, 24 * k, color, cap); break;
-      case 'ruin': drawRuin(ctx, p.x, p.y, 20 * k, s.burningUntil !== null, time); break;
+      case 'camp': drawCamp(ctx, p.x, p.y, size, color); break;
+      case 'village': drawVillage(ctx, p.x, p.y, size, color); break;
+      case 'city': drawCity(ctx, p.x, p.y, size, color, cap); break;
+      case 'castle': drawCastle(ctx, p.x, p.y, size, color, cap); break;
+      case 'ruin': drawRuin(ctx, p.x, p.y, size, s.burningUntil !== null, time); break;
     }
-    if (cap && s.type === 'village') {
-      ctx.fillStyle = '#d8b23a'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(p.x, p.y - 16 * k, 4 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
-    const g = garrisonSoldiers(world, s.id);
-    if (g > 0) {
-      ctx.fillStyle = color; ctx.strokeStyle = INK; ctx.lineWidth = 1;
-      const bx = p.x + 14 * k, by = p.y + 10 * k;
-      ctx.beginPath(); ctx.roundRect(bx - 2, by - 7, 30, 14, 3); ctx.fill(); ctx.stroke();
-      ctx.font = `bold 10px Georgia, serif`; ctx.fillStyle = PAPER; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.round(g)}`, bx + 13, by + 0.5);
-    }
+    if (cap && s.type === 'village') { ctx.fillStyle = '#d6ad42'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(p.x, p.y - size * 0.55, 3.5 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    let ly = p.y + size * 0.62;
     if (s.upgrade) {
       const f = (world.state.tick - s.upgrade.startedAt) / Math.max(1, s.upgrade.endsAt - s.upgrade.startedAt);
-      bar(ctx, p.x - 16 * k, p.y + 18 * k, 32 * k, 4, f, '#c08a2e');
+      bar(ctx, p.x - 16 * k, ly - 2, 32 * k, 3, f, '#b5843a'); ly += 6;
     }
     if (s.assimilation) {
       const f = (world.state.tick - s.assimilation.start) / Math.max(1, s.assimilation.end - s.assimilation.start);
-      bar(ctx, p.x - 16 * k, p.y + 24 * k, 32 * k, 3, f, '#8a56a8');
+      bar(ctx, p.x - 16 * k, ly - 2, 32 * k, 3, f, '#8a56a8'); ly += 6;
     }
     if (s.pendingOutcome) {
       const a = 0.5 + 0.5 * Math.sin(time * 8);
-      ctx.strokeStyle = `rgba(184,70,63,${a})`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 20 * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(179,70,60,${a})`; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + size * 0.1, size * 0.75, size * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    if (this.camera.zoom > 0.55 || cap) this.label(s.name, p.x, p.y + (s.upgrade ? 32 : 26) * k, 11, INK, true);
+    const showName = this.camera.zoom > 0.35 || cap || s.type === 'city' || s.type === 'castle';
+    const g = garrisonSoldiers(world, s.id);
+    if (showName) { this.label(s.name, p.x, ly + 6, Math.round(11 + 2 * Math.min(1, k)), INK, true); ly += 14; }
+    if (g > 0 && (this.camera.zoom > 0.3 || selected)) this.label(`⚑ ${Math.round(g)}`, p.x, ly + 4, 10, hexToRgba(INK, 0.85));
   }
 
   drawArmy(a: Army, p: Vec, k: number, selected: boolean, time: number) {
     const { ctx, world } = this;
     const color = world.state.nations[a.nation].color;
-    const s = 20 * k;
+    const s = 34 * k;
     if (selected) {
-      ctx.fillStyle = hexToRgba(color, 0.18);
-      ctx.beginPath(); ctx.arc(p.x, p.y, 20 * k, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke();
-      // action radius
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + s * 0.2, s * 0.75, s * 0.55, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       const r = world.data.balance.army.actionRadiusCells * world.map.cellSize * this.camera.zoom;
-      ctx.strokeStyle = hexToRgba(color, 0.5); ctx.setLineDash([2, 6]); ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = hexToRgba(color, 0.55); ctx.setLineDash([2, 6]); ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
-    drawFlag(ctx, p.x - 4 * k, p.y, s, color, a.status === 'routing');
-    if (a.general) {
-      ctx.fillStyle = '#d8b23a'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(p.x + 10 * k, p.y - 13 * k, 3.5 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
-    // number of soldiers
-    ctx.font = `bold ${Math.round(11 * Math.min(k, 1.3))}px Georgia, serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const txt = `${Math.round(a.soldiers)}`;
-    const tw = ctx.measureText(txt).width + 6;
-    ctx.fillStyle = PAPER; ctx.strokeStyle = INK; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect(p.x - tw / 2, p.y + 10 * k, tw, 13, 3); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = INK; ctx.fillText(txt, p.x, p.y + 10 * k + 7);
-    // morale bar + food icon
-    bar(ctx, p.x - 15 * k, p.y + 10 * k + 15, 30 * k, 4, a.morale / 100, moraleColor(a.morale));
+    drawArmyMark(ctx, p.x, p.y - s * 0.15, s, color, a.soldiers, a.status === 'routing');
+    if (a.general) { ctx.fillStyle = '#d6ad42'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(p.x + s * 0.5, p.y - s * 0.95, 3.2 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    const yb = p.y + s * 0.42;
+    this.label(`${Math.round(a.soldiers)}`, p.x, yb + 6, Math.round(12 + 2 * Math.min(1, k)), INK);
+    bar(ctx, p.x - 14 * k, yb + 14, 28 * k, 3, a.morale / 100, moraleColor(a.morale));
     const low = supplyRatio(world, a) < world.data.balance.army.lowFoodWarning;
-    drawFoodIcon(ctx, p.x + 15 * k + 7, p.y + 10 * k + 17, 10, low);
+    drawGrain(ctx, p.x + 14 * k + 6, yb + 15, 9, low);
     if (a.status === 'founding') {
       const f = a.foundProgress / world.data.balance.settlement.foundSeconds;
-      ctx.strokeStyle = '#c08a2e'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 24 * k, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#b5843a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(p.x, p.y, s * 0.8, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
     }
-    if (a.status === 'routing') this.label('in rotta', p.x, p.y - 26 * k, 10, '#b8463f', true);
+    if (a.status === 'routing') this.label('in rotta', p.x, p.y - s * 1.2, 11, '#a5382f', true);
     void time;
   }
 

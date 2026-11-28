@@ -16,7 +16,7 @@ import { applyCommand, type CommandResult } from '../commands/apply';
 import type { Command } from '../commands/types';
 import type { Difficulty, GameState, Nation, NationKind, Personality, StaticMap, Vec, World } from './types';
 
-export const STATE_VERSION = 2; // bump when map generation or state shape changes (old saves are discarded)
+export const STATE_VERSION = 3; // bump when map generation or state shape changes (old saves are discarded)
 
 export interface WorldOptions {
   seed: number;
@@ -124,7 +124,20 @@ function setupScenario(world: World, opts: WorldOptions) {
   for (let i = 0; i < map.zones.length; i++) if (map.zones[i] >= 0) zoneSizes.set(map.zones[i], (zoneSizes.get(map.zones[i]) ?? 0) + 1);
   const capitals: Vec[] = [];
   const usedZones = new Set<number>();
-  const candidates = rng.shuffle(sites.filter((s) => (zoneSizes.get(zoneOf(s)) ?? 0) > sc.capitalMinZoneCells));
+  // one candidate per large zone: the site nearest the zone's centre, so the home region fits around it
+  const sums = new Map<number, [number, number, number]>();
+  for (let i = 0; i < map.zones.length; i++) {
+    const z = map.zones[i]; if (z < 0) continue;
+    const e = sums.get(z) ?? [0, 0, 0]; e[0] += i % map.gw; e[1] += Math.floor(i / map.gw); e[2]++; sums.set(z, e);
+  }
+  const candidates: Vec[] = [];
+  for (const [z, [sx, sy, cnt]] of [...sums.entries()].sort((a, b) => a[0] - b[0])) {
+    if (cnt <= sc.capitalMinZoneCells) continue;
+    const c = { x: (sx / cnt + 0.5) * map.cellSize, y: (sy / cnt + 0.5) * map.cellSize };
+    const best = sites.filter((st) => zoneOf(st) === z).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
+    if (best) candidates.push(best);
+  }
+  rng.shuffle(candidates);
   for (let k = 0; k < majors; k++) {
     let best: Vec | null = null, bestScore = -Infinity;
     for (const c of candidates) {
@@ -146,15 +159,16 @@ function setupScenario(world: World, opts: WorldOptions) {
       const d = Math.hypot(s.x - cap.x, s.y - cap.y);
       return d >= sc.homeVillageDistMin && d <= sc.homeVillageDistMax && zoneOf(s) === zoneOf(cap);
     }));
-    for (const s of pool) { if (out.length >= count) break; if (free(s, sc.homeVillageDistMin)) { out.push(s); used.push(s); } }
-    // fallback: sample the ring directly
-    for (let k = 0; k < 400 && out.length < count; k++) {
+    for (const s of pool) { if (out.length >= count) break; if (free(s, sc.homeSpacing)) { out.push(s); used.push(s); } }
+    // fallback: sample the ring directly (same zone first, then anywhere reachable)
+    for (let k = 0; k < 1600 && out.length < count; k++) {
+      const sameZone = k < 1000;
       const ang = rng.range(0, Math.PI * 2), r = rng.range(sc.homeVillageDistMin, sc.homeVillageDistMax);
       const p = { x: cap.x + Math.cos(ang) * r, y: cap.y + Math.sin(ang) * r };
       const cx = Math.floor(p.x / map.cellSize), cy = Math.floor(p.y / map.cellSize);
       if (cx < 2 || cy < 2 || cx >= map.gw - 2 || cy >= map.gh - 2) continue;
-      if (md[cy * map.gw + cx] < data.balance.map.siteMountainClearanceCells || zoneOf(p) !== zoneOf(cap)) continue;
-      if (!free(p, sc.homeVillageDistMin)) continue;
+      if (md[cy * map.gw + cx] < data.balance.map.siteMountainClearanceCells || (sameZone && zoneOf(p) !== zoneOf(cap))) continue;
+      if (!free(p, sc.homeSpacing)) continue;
       out.push(p); used.push(p);
     }
     return out;
@@ -173,8 +187,12 @@ function setupScenario(world: World, opts: WorldOptions) {
     const n = addNation(world, isPlayer ? 'player' : 'ai', isPlayer ? PLAYER_NAME : AI_NAMES[(k - 1) % AI_NAMES.length], MAJOR_COLORS[k % MAJOR_COLORS.length], gov, pers);
     const c = createSettlement(world, cap.x, cap.y, 'city', n.id, sc.capitalPopulation);
     n.capitalId = c.id; n.originalCapitalId = c.id;
-    const vcount = isPlayer ? sc.playerVillages : rng.int(sc.aiVillagesMin, sc.aiVillagesMax);
-    for (const v of homeVillages(cap, vcount)) createSettlement(world, v.x, v.y, 'village', n.id, sc.villagePopulation);
+    const cities = isPlayer ? sc.playerCities : rng.int(sc.aiCitiesMin, sc.aiCitiesMax);
+    const villages = isPlayer ? sc.playerVillages : rng.int(sc.aiVillagesMin, sc.aiVillagesMax);
+    homeVillages(cap, cities + villages).forEach((v, i) => {
+      const city = i % Math.max(1, Math.round((cities + villages) / Math.max(1, cities))) === 0 && i / Math.max(1, Math.round((cities + villages) / Math.max(1, cities))) < cities;
+      createSettlement(world, v.x, v.y, city ? 'city' : 'village', n.id, city ? sc.cityPopulation : sc.villagePopulation);
+    });
     startArmy(n.id, { x: cap.x + map.cellSize * sc.spawnOffsetCells, y: cap.y + map.cellSize * sc.spawnOffsetCells }, sc.startArmySoldiers);
   });
 
@@ -190,7 +208,7 @@ function setupScenario(world: World, opts: WorldOptions) {
     for (const s of tribeSites) {
       if (members.length >= size) break;
       if (Math.hypot(s.x - seedSite.x, s.y - seedSite.y) > sc.tribeMemberDistMax) continue;
-      if (!free(s, sc.homeVillageDistMin)) continue;
+      if (!free(s, sc.tribeMinSpacing)) continue;
       members.push(s); used.push(s);
     }
     const n = addNation(world, 'tribe', TRIBE_NAMES[tribeIdx % TRIBE_NAMES.length], TRIBE_COLORS[tribeIdx % TRIBE_COLORS.length], sc.tribeGovernment, null);

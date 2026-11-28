@@ -23,8 +23,14 @@ describe('map generation', () => {
       const tribal = w.state.settlements.filter((s) => s.owner !== null && w.state.nations[s.owner].kind === 'tribe');
       expect(tribal.length).toBeGreaterThanOrEqual(w.data.balance.scenario.tribalSettlementsMin);
       expect(tribal.length).toBeLessThanOrEqual(w.data.balance.scenario.tribalSettlementsMax);
+      const sc = w.data.balance.scenario;
       const player = w.state.settlements.filter((s) => s.owner === 0);
-      expect(player.map((s) => s.type).sort()).toEqual(['city', 'village', 'village']);
+      expect(player.length).toBe(1 + sc.playerCities + sc.playerVillages);
+      expect(player.length).toBeGreaterThanOrEqual(10);
+      expect(player.filter((s) => s.type === 'city').length).toBe(1 + sc.playerCities);
+      // home settlements are well separated
+      for (let i = 0; i < player.length; i++) for (let j = i + 1; j < player.length; j++)
+        expect(Math.hypot(player[i].x - player[j].x, player[i].y - player[j].y)).toBeGreaterThanOrEqual(w.data.balance.settlement.minSpacingCells * w.map.cellSize);
     });
   }
   it('is reproducible from the seed', () => {

@@ -119,6 +119,7 @@ export function recomputeInfluence(world: World) {
       }
     }
   }
+  closeTerritories(world, owner, data.balance.influence.closingCells);
   cache.owner = owner;
   cache.ownerValue = best;
   state.influenceVersion++;
@@ -151,4 +152,72 @@ export function ownerAt(world: World, x: number, y: number): number {
   const cx = cellOf(world.map, x), cy = cellOf(world.map, y);
   if (cx < 0 || cy < 0 || cx >= world.map.gw || cy >= world.map.gh) return -1;
   return world.cache.owner[cy * world.map.gw + cx];
+}
+
+/**
+ * Morphological closing of each nation's territory (dilate by k through free passable cells, then erode by k):
+ * fills the free land between a nation's own areas, so a kingdom grows as one continuous region instead of
+ * separate circles. Only unowned cells are added; foreign territory counts as "outside", so the fill stops at
+ * other borders. Mountains block the dilation (influence never crosses them).
+ */
+export function closeTerritories(world: World, owner: Int16Array, k: number) {
+  if (k <= 0) return;
+  const { gw, gh, passable } = world.map;
+  const nations = new Map<number, [number, number, number, number]>();
+  for (let i = 0; i < owner.length; i++) {
+    const n = owner[i]; if (n < 0) continue;
+    const x = i % gw, y = (i - x) / gw;
+    const b = nations.get(n);
+    if (!b) nations.set(n, [x, y, x, y]);
+    else { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+  }
+  const pad = 2 * k + 2;
+  for (const n of [...nations.keys()].sort((a, b) => a - b)) {
+    const [bx0, by0, bx1, by1] = nations.get(n)!;
+    const x0 = Math.max(0, bx0 - pad), y0 = Math.max(0, by0 - pad), x1 = Math.min(gw - 1, bx1 + pad), y1 = Math.min(gh - 1, by1 + pad);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, N = w * h;
+    const gi = (lx: number, ly: number) => (ly + y0) * gw + (lx + x0);
+    // 1. dilation: Chebyshev BFS from the nation's cells through free passable cells, up to k
+    const dil = new Int16Array(N).fill(-1);
+    const q = new Int32Array(N); let qh = 0, qt = 0;
+    for (let ly = 0; ly < h; ly++) for (let lx = 0; lx < w; lx++) if (owner[gi(lx, ly)] === n) { dil[ly * w + lx] = 0; q[qt++] = ly * w + lx; }
+    while (qh < qt) {
+      const c = q[qh++], cx = c % w, cy = (c - cx) / w;
+      if (dil[c] >= k) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const li = ny * w + nx;
+        if (dil[li] !== -1) continue;
+        const g = gi(nx, ny);
+        if (passable[g] !== 1 || owner[g] !== -1) continue;
+        dil[li] = dil[c] + 1; q[qt++] = li;
+      }
+    }
+    // 2. erosion: distance from passable cells outside the dilated set (mountains and map edges are neutral)
+    const ero = new Int16Array(N).fill(-1);
+    qh = 0; qt = 0;
+    for (let li = 0; li < N; li++) {
+      const lx = li % w, ly = (li - lx) / w;
+      const edgeOfBox = (lx === 0 && x0 > 0) || (ly === 0 && y0 > 0) || (lx === w - 1 && x1 < gw - 1) || (ly === h - 1 && y1 < gh - 1);
+      if ((dil[li] === -1 && passable[gi(lx, ly)] === 1) || (edgeOfBox && dil[li] === -1)) { ero[li] = 0; q[qt++] = li; }
+    }
+    while (qh < qt) {
+      const c = q[qh++], cx = c % w, cy = (c - cx) / w;
+      if (ero[c] >= k) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const li = ny * w + nx;
+        if (ero[li] !== -1) continue;
+        ero[li] = ero[c] + 1; q[qt++] = li;
+      }
+    }
+    for (let li = 0; li < N; li++) {
+      if (dil[li] <= 0) continue; // not reached, or already the nation's own cell
+      if (ero[li] !== -1 && ero[li] <= k) continue; // too close to the outside: not enclosed
+      const g = gi(li % w, (li - (li % w)) / w);
+      if (owner[g] === -1) owner[g] = n;
+    }
+  }
 }

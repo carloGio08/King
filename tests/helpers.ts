@@ -9,6 +9,7 @@ import type { World } from '../src/sim/types';
 export function blankWorld(opts: { width?: number; height?: number; nations?: number; data?: (d: GameData) => void; seed?: number } = {}): World {
   const data = loadData(opts.data);
   const w = createWorld({ seed: opts.seed ?? 1, data, blankMap: { width: opts.width ?? 800, height: opts.height ?? 480 }, emptyScenario: true, aiEnabled: false });
+  w.state.options.noElimination = true;
   const colors = ['#00f', '#f00', '#0f0', '#ff0'];
   for (let i = 0; i < (opts.nations ?? 2); i++) addNation(w, i === 0 ? 'player' : 'ai', `N${i}`, colors[i], 'monarchy', null);
   return w;

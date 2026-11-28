@@ -71,7 +71,7 @@ describe('economy', () => {
     army(w, 0, 100, 100, 1000);
     town(w, 200, 200, 'village', 0, 100);
     const u1 = upkeepPerMinute(w, 0).gold;
-    for (let i = 0; i < 5; i++) town(w, 100 + i * 120, 400, 'village', 0, 100);
+    for (let i = 0; i < w.data.balance.economy.upkeepFreeSettlements + 2; i++) town(w, 60 + (i % 7) * 110, 300 + Math.floor(i / 7) * 120, 'village', 0, 100);
     expect(upkeepPerMinute(w, 0).gold).toBeGreaterThan(u1);
   });
   it('founding a camp: army stands 20 s outside foreign borders, pays 30 gold 50 materials', () => {

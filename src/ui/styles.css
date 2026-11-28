@@ -105,3 +105,30 @@ input[type=range] { flex: 1; min-width: 140px; height: 36px; accent-color: var(-
   .stats.compact { grid-template-columns: 1fr 1fr; }
   .btns.main button { min-height: 44px; font-size: 13px; padding: 5px 6px; }
 }
+
+/* ---- title screen ---- */
+#overlay.titlemode { display: block; background: radial-gradient(ellipse at center, #efe1bd 0%, #e2cd9b 60%, #c9b07c 100%); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.title { width: 100%; min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 18px 12px calc(18px + var(--safe-b)); }
+.title .frame { position: relative; width: min(980px, 100%); padding: 26px 28px 22px; background: rgba(240,228,198,.72);
+  border: 2px solid #3a2a1c; outline: 1px solid #3a2a1c; outline-offset: -8px; border-radius: 4px; box-shadow: 0 10px 40px rgba(60,40,20,.25); text-align: center; }
+.title .compass { position: absolute; right: 22px; top: 18px; width: 86px; height: 86px; opacity: .8; }
+.title h1 { font-family: 'IM Fell English SC', Georgia, serif; font-size: clamp(56px, 11vw, 112px); line-height: .9; margin: 6px 0 0; letter-spacing: .08em; color: #3a2a1c; }
+.title .subtitle { font-family: 'IM Fell English', Georgia, serif; font-style: italic; font-size: clamp(18px, 3vw, 26px); color: #5a4430; }
+.title .ridge { width: 70%; height: 34px; margin: 6px auto 4px; display: block; opacity: .75; }
+.title .cols { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; text-align: left; margin-top: 8px; }
+@media (max-width: 760px) { .title .cols { grid-template-columns: 1fr; } .title .compass { width: 56px; height: 56px; right: 14px; top: 12px; } }
+.title .col { display: flex; flex-direction: column; gap: 14px; }
+.title .card { background: rgba(236,220,181,.85); border: 1.5px solid #3a2a1c; border-radius: 6px; padding: 12px 14px; box-shadow: 2px 3px 0 rgba(43,33,24,.25); display: flex; flex-direction: column; gap: 6px; }
+.title h3 { font-family: 'IM Fell English SC', Georgia, serif; font-size: 22px; margin: 0 0 2px; font-weight: normal; }
+.title label { font-size: 13px; opacity: .8; margin-top: 4px; }
+.title .seg { display: flex; border: 1.5px solid #3a2a1c; border-radius: 6px; overflow: hidden; }
+.title .seg button { flex: 1; border: 0; border-right: 1px solid #3a2a1c; border-radius: 0; box-shadow: none; background: transparent; min-height: 42px; font-size: 15px; }
+.title .seg button:last-child { border-right: 0; }
+.title .seg button.on { background: #3a2a1c; color: #f0e4c6; }
+.title .seedrow { display: flex; gap: 6px; }
+.title .seedrow input { flex: 1; font-family: inherit; font-size: 16px; padding: 8px; border: 1.5px solid #3a2a1c; border-radius: 5px; background: #f3e8cd; color: #3a2a1c; min-height: 42px; }
+.title .big { margin-top: 8px; font-size: 18px; padding: 11px 18px; font-family: 'IM Fell English', Georgia, serif; }
+.title .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 15px; }
+.title .how p { margin: 0; font-size: 14.5px; line-height: 1.45; }
+.title .how b { font-family: 'IM Fell English SC', Georgia, serif; font-weight: normal; font-size: 17px; }
+.title .loading .subtitle { margin: 10px 0; }

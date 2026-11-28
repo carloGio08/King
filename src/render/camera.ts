@@ -2,7 +2,7 @@ import type { Vec } from '../sim/types';
 
 export class Camera {
   x = 0; y = 0; zoom = 0.5;
-  minZoom = 0.2; maxZoom = 4;
+  minZoom = 0.2; maxZoom = 2.5;
   width = 1; height = 1;
   constructor(public worldW: number, public worldH: number) { this.x = worldW / 2; this.y = worldH / 2; }
   resize(w: number, h: number) {

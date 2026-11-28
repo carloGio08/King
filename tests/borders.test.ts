@@ -63,3 +63,23 @@ describe('borders', () => {
     expect(n).toBeLessThan(Math.PI * r * r * 1.3);
   });
 });
+
+describe('kingdom grows as one region', () => {
+  it('free land between two of your towns is filled; an enemy town in between stops the fill', () => {
+    const w = blankWorld({ width: 1600, height: 800 });
+    const R = w.data.balance.influence.radius.village * 8;
+    const gap = R * 2 + w.data.balance.influence.closingCells * 8; // circles do not touch
+    const a = town(w, 400, 400, 'village', 0, 100), b = town(w, 400 + gap, 400, 'village', 0, 100);
+    refresh(w);
+    const mid = Math.floor(400 / 8) * w.map.gw + Math.floor((a.x + b.x) / 2 / 8);
+    expect(w.cache.owner[mid]).toBe(0);
+    // same layout with closing disabled: the middle stays free
+    const v = blankWorld({ width: 1600, height: 800, data: (d) => { d.balance.influence.closingCells = 0; } });
+    town(v, 400, 400, 'village', 0, 100); town(v, 400 + gap, 400, 'village', 0, 100); refresh(v);
+    expect(v.cache.owner[mid]).toBe(-1);
+    // an enemy town in the gap keeps its land
+    const e = blankWorld({ width: 1600, height: 800 });
+    town(e, 400, 400, 'village', 0, 100); town(e, 400 + gap, 400, 'village', 0, 100); town(e, 400 + gap / 2, 400, 'village', 1, 100); refresh(e);
+    expect(e.cache.owner[mid]).toBe(1);
+  });
+});

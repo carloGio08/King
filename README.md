@@ -16,7 +16,7 @@ Parametro di debug: `?debugSpeed=4` accelera il tempo (equivale a `balance.time.
 ## Test
 
 ```bash
-npm test           # Vitest, 48 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
+npm test           # Vitest, 50 test (~35 s; il test "full game" gioca una partita intera IA contro IA)
 npm run typecheck
 ```
 
@@ -41,21 +41,21 @@ Vedi `docs/ARCHITECTURE.md`. In breve:
 
 - `src/sim/` logica pura senza DOM (gira anche in Node: i test la usano così). RNG con seed nello stato, nessun `Math.random`.
 - `src/commands/` comandi serializzabili; lo stato cambia solo tramite comandi + il tick deterministico a 10 Hz. I comandi del giocatore sono registrati in `commandLog` (replay).
-- `src/render/` Canvas 2D (mappa pre-renderizzata, confini ricomposti solo quando cambia `influenceVersion`), `src/ui/` DOM sovrapposto. Nessuna logica di gioco.
+- `src/render/` Canvas 2D (mappa a tasselli in stile inchiostro e acquerello, simboli disegnati nello stesso stile, confini aggiornati solo quando cambia `influenceVersion`), `src/ui/` DOM sovrapposto. Nessuna logica di gioco.
 - `src/data/` tutti i numeri di gioco in JSON: `balance.json`, `biomes.json`, `governments.json`, `settlementTypes.json`, `generals.json`, `ai.json`.
 - `src/platform/` loop a tick fisso con recupero del tempo in background (max 10 min) e salvataggio IndexedDB ogni 30 s (stato + log comandi + griglia di proprietà).
 
-Prestazioni misurate (Chromium headless, rendering software, viewport iPad Pro 11" a DPR 2, 80 insediamenti e 44 eserciti): frame mediano 16,7 ms (60 fps), disegno 4,9 ms, tick di simulazione 1,4 ms.
+Prestazioni: la mappa è dipinta a tasselli (512 unità, 1,25 px/unità, cache LRU di 48 tasselli) più una panoramica a bassa risoluzione per lo zoom lontano e la minimappa; i confini sono cotti nei tasselli e ridisegnati a poco a poco quando cambia l'influenza. Nessun canvas supera il limite di area di iOS. Misurato in Chromium headless (rendering software, viewport iPad Pro 11"): nuova partita ~1 s, frame mediano durante lo scorrimento 16,8 ms (60 fps).
 
 ## Scelte prese sui punti ambigui
 
 Tutte modificabili nei file in `src/data/`.
 
 **Mappa e confini**
-1. Mappa 3600×2400 (ingrandita rispetto ai 2400×1600 originali), celle da 8 (450×300). I biomi usano rumore con *domain warping* per forme organiche; il disegno sfuma i colori fra un bioma e l'altro (`map.biomeBlend`). Catene principali (2 verticali + 1 orizzontale) che dividono la mappa in zone; le capitali sono messe in zone diverse *prima* di scavare i valichi (quindi separate da montagne), poi ogni catena riceve valichi stretti (~3 celle) ogni 300–480 unità. Una flood fill finale riempie le sacche minuscole e scava un corridoio verso le sacche grandi: tutta la mappa è connessa (verificato nei test).
-2. Raggi d'influenza ampliati: villaggio 16 celle, città 28, castello 20 (in origine 10/18/12). Influenza = forza del tipo × (1 − distanza di cammino / raggio). Forze: villaggio 1,0, città 1,6, castello 1,3. Per nazione si prende il **massimo** fra i suoi insediamenti (`influence.combine`, alternativa `"sum"`). Soglia minima 0,05; a parità resta il proprietario precedente.
+1. Mappa 6000×4000 (molto più grande dei 2400×1600 originali, su richiesta), celle da 8 (750×500). Catene principali 3 verticali + 2 orizzontali; il disegno è a tasselli (vedi Prestazioni). I biomi usano rumore con *domain warping* per forme organiche; il disegno sfuma i colori fra un bioma e l'altro (`map.biomeBlend`). Catene principali (2 verticali + 1 orizzontale) che dividono la mappa in zone; le capitali sono messe in zone diverse *prima* di scavare i valichi (quindi separate da montagne), poi ogni catena riceve valichi stretti (~3 celle) ogni 300–480 unità. Una flood fill finale riempie le sacche minuscole e scava un corridoio verso le sacche grandi: tutta la mappa è connessa (verificato nei test).
+2. Raggi d'influenza ampliati: villaggio 22 celle, città 36, castello 26 (in origine 10/18/12). **Il regno cresce come un'unica regione**: dopo il calcolo dell'influenza ogni territorio viene «chiuso» (dilatazione e poi erosione di 16 celle, `influence.closingCells`), così le terre libere fra i propri insediamenti diventano proprie; il riempimento si ferma ai confini altrui e non passa le montagne. Influenza = forza del tipo × (1 − distanza di cammino / raggio). Forze: villaggio 1,0, città 1,6, castello 1,3. Per nazione si prende il **massimo** fra i suoi insediamenti (`influence.combine`, alternativa `"sum"`). Soglia minima 0,05; a parità resta il proprietario precedente.
 3. La crescita animata (10 s, ricalcolo a passi di 1 s) si applica a ogni aumento di raggio: accampamento → villaggio, villaggio → città/castello. Il ricalcolo avviene solo su eventi (cambio proprietario/tipo/livello e passi dell'animazione).
-4. Un accampamento si può fondare ovunque sia percorribile, nel proprio territorio o in zona senza proprietario, ad almeno 15 celle da altri insediamenti. Il costo si paga all'inizio dei 20 s. Fondare entro quella distanza da una rovina spenta la riprende.
+4. Un accampamento si può fondare ovunque sia percorribile, nel proprio territorio o in zona senza proprietario, ad almeno 24 celle da altri insediamenti. Il costo si paga all'inizio dei 20 s. Fondare entro quella distanza da una rovina spenta la riprende.
 
 **Economia e popolazione**
 5. "Reclutare toglie popolazione alla produzione": la produzione è moltiplicata per `0,5 + 0,5 × pop/popMax` (`economy.popProductionMin`).
@@ -88,10 +88,10 @@ Tutte modificabili nei file in `src/data/`.
 26. Durante la scelta (30 s) l'insediamento non produce e non accetta rifugi. Anche l'assimilazione dà un bottino (base del tipo × scorte); distruggere dà 2,5×. Gli accampamenti conquistati spariscono, senza bottino.
 
 **IA, scenario, vittoria**
-27. Ogni nazione maggiore parte con 400 soldati, 300 di ogni risorsa; le tribù con 120 soldati in guarnigione per insediamento e governo tribale. Capitale di una tribù = il suo primo villaggio.
-28. Vittoria per capitali: ogni altra nazione maggiore è eliminata oppure la sua capitale *originale* è tua (assimilata) o è stata distrutta da te. Le tribù non contano per questa condizione, ma la loro popolazione conta per il 60%. Se una nazione IA vince, il giocatore perde.
+27. Si parte con **10 insediamenti**: capitale + 3 città + 6 villaggi, distanziati di almeno 240 unità fra 230 e 760 unità dalla capitale (le IA con 8–10). 25–40 insediamenti tribali in gruppi di 2–4. Ogni nazione maggiore parte con 600 soldati e 400 di ogni risorsa; il mantenimento cresce solo oltre il decimo insediamento; le tribù con 120 soldati in guarnigione per insediamento e governo tribale. Capitale di una tribù = il suo primo villaggio.
+28. **Una nazione che perde tutti i villaggi, le città e i castelli scompare insieme ai suoi eserciti** (su richiesta; il documento originale aspettava anche la fine degli eserciti). Per il giocatore questo è la sconfitta. Vittoria per capitali: ogni altra nazione maggiore è eliminata oppure la sua capitale *originale* è tua (assimilata) o è stata distrutta da te. Le tribù non contano per questa condizione, ma la loro popolazione conta per il 60%. Se una nazione IA vince, il giocatore perde.
 29. Difficoltà: intervallo decisionale (facile 4–5 s, normale 3–4 s, difficile 2–3 s) e aggressività (soglia di vittoria minima mai sotto il 45%). L'IA usa gli stessi comandi del giocatore (`issue` + `validateCommand`), senza bonus.
-30. Durata: con battaglie e assedi rapidi una partita IA contro IA dura ~1–2 ore di gioco. L'IA recluta a blocchi (quando il pool supera il 60% del tetto) e riunisce gli eserciti fermi prima di attaccare. Velocità degli eserciti 13 u/s: la mappa più grande si attraversa sempre in ~4,5 min.
+30. Durata: con battaglie e assedi rapidi una partita IA contro IA dura ~1–2 ore di gioco. L'IA recluta a blocchi (quando il pool supera il 60% del tetto) e riunisce gli eserciti fermi prima di attaccare. Velocità degli eserciti 18 u/s: la mappa (6000 unità) si attraversa in ~5,5 min.
 
 ## Guida al bilanciamento
 
@@ -103,7 +103,7 @@ Tutte modificabili nei file in `src/data/`.
 | Dimensione degli eserciti | `governments.*.recruitFraction`, `economy.poolCapMultiplier`, `poolRefillPerMinute`, crescita in `biomes.growthPerMinute` | `economy.test.ts` |
 | Freno all'espansione | `economy.upkeepPerExtraSettlement`, `upkeepFreeSettlements`, `settlement.foundCost`, `minSpacingCells` | `fullgame.test.ts` |
 | Logistica | `army.supplyMaxSeconds`, `supplyRefillPerSecond`, `supplyFoodCostPerSoldierSecond` | `armies.test.ts` |
-| Velocità della partita | `army.speed` (traversata ≈ 3600 / 13 ≈ 4,6 min), `time.debugSpeed` | `armies.test.ts` |
+| Velocità della partita | `army.speed` (traversata ≈ 6000 / 18 ≈ 5,5 min), `time.debugSpeed` | `armies.test.ts` |
 | Aggressività dell'IA | `ai.personalities.*`, `ai.difficulty.*`, `capitalTargetMult` | `fullgame.test.ts` |
 
 Per aggiungere un governo basta una voce in `governments.json` (verificato da un test che ne aggiunge uno al volo). Lo stesso vale per i tratti dei generali in `generals.json`.

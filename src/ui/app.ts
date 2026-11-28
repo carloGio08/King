@@ -58,7 +58,7 @@ export class App {
     this.tutorial = new Tutorial(document.getElementById('tutorial')!);
     this.tutorial.snapshot(world, this.player);
     const cap = capitalOf(world, this.player);
-    this.renderer.camera.zoom = 0.9;
+    this.renderer.camera.zoom = 0.5;
     if (cap) this.renderer.camera.centerOn(cap);
     this.loop = new GameLoop(world, (alpha, now) => this.frame(alpha, now), () => this.renderer.snapshot());
     attachInput(canvas, {
@@ -571,6 +571,7 @@ export class App {
     this.overlayShown = true;
     const win = o.winner === this.player;
     const ov = document.getElementById('overlay')!;
+    ov.classList.remove('titlemode');
     ov.innerHTML = `<div class="box parch"><h1>${win ? '👑 Vittoria!' : '☠ Sconfitta'}</h1><p>${esc(o.reason)}${o.winner !== null && !win ? ` — ${esc(this.world.state.nations[o.winner].name)}` : ''}</p>
       <p class="sub">Tempo di gioco: ${mmss(seconds(this.world, o.tick))}</p>
       <button class="big primary" data-o="new">Nuova partita</button><button class="big" data-o="watch">Continua a guardare</button></div>`;

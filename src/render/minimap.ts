@@ -15,7 +15,7 @@ export class Minimap {
     canvas.style.height = `${Math.round(height * this.scale)}px`;
     this.base = document.createElement('canvas');
     this.base.width = canvas.width; this.base.height = canvas.height;
-    this.base.getContext('2d')!.drawImage(r.mapCanvas, 0, 0, this.base.width, this.base.height);
+    this.base.getContext('2d')!.drawImage(r.overview, 0, 0, this.base.width, this.base.height);
   }
   /** Converts a minimap pixel (CSS) to world coordinates. */
   toWorld(px: number, py: number) { return { x: px / this.scale, y: py / this.scale }; }

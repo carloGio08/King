@@ -267,17 +267,21 @@ export function generateMap(seed: number, data: GameData): StaticMap {
     map.rivers.push({ points: pts });
     r++;
   }
-  const rb = cfg.riverBonusCells * cs;
-  for (let cy = 0; cy < map.gh; cy++) for (let cx = 0; cx < map.gw; cx++) {
-    const p = { x: (cx + 0.5) * cs, y: (cy + 0.5) * cs };
-    for (const rv of map.rivers) if (distToPolyline(p, rv.points) <= rb) { map.nearRiver[cy * map.gw + cx] = 1; break; }
+  for (const rv of map.rivers) for (let i = 0; i < rv.points.length - 1; i++) {
+    const a = rv.points[i], b = rv.points[i + 1];
+    const r = cfg.riverBonusCells * cs;
+    const minX = Math.max(0, Math.floor((Math.min(a.x, b.x) - r) / cs)), maxX = Math.min(map.gw - 1, Math.floor((Math.max(a.x, b.x) + r) / cs));
+    const minY = Math.max(0, Math.floor((Math.min(a.y, b.y) - r) / cs)), maxY = Math.min(map.gh - 1, Math.floor((Math.max(a.y, b.y) + r) / cs));
+    for (let cy = minY; cy <= maxY; cy++) for (let cx = minX; cx <= maxX; cx++) {
+      if (distToPolyline({ x: (cx + 0.5) * cs, y: (cy + 0.5) * cs }, [a, b]) <= r) map.nearRiver[cy * map.gw + cx] = 1;
+    }
   }
 
   // --- settlement sites (Poisson-disc by dart throwing)
   const md2 = mountainDistance(map);
   const sites: Vec[] = [];
   const margin = cfg.siteEdgeMarginCells;
-  for (let k = 0; k < 20000 && sites.length < 2000; k++) {
+  for (let k = 0; k < cfg.siteTries && sites.length < 4000; k++) {
     const cx = rng.int(margin, map.gw - 1 - margin), cy = rng.int(margin, map.gh - 1 - margin);
     if (!passableCell(map, cx, cy) || md2[cy * map.gw + cx] < cfg.siteMountainClearanceCells) continue;
     const p = { x: (cx + 0.5) * cs, y: (cy + 0.5) * cs };

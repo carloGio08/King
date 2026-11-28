@@ -137,6 +137,8 @@ export interface GameOptions {
   playerNation: number;
   /** Debug/testing: the AI also plays the player's nation. */
   autoplay?: boolean;
+  /** Testing: synthetic worlds keep nations alive without towns. */
+  noElimination?: boolean;
 }
 
 export interface GameState {
